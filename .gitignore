@@ -1,0 +1,32 @@
+node_modules/
+dist/
+
+*.log
+.npm
+
+#mac
+.DS_Store
+
+#vscode
+.vscode
+/.idea/
+
+#cashe
+.cache
+
+#don't upload node_modules.rar
+node_modules.rar
+
+#don't upload react.rar
+react.rar
+
+# Compiled binary addons (http://nodejs.org/api/addons.html)
+build/Release
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+npm-debug.log*
