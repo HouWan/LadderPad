@@ -1,4 +1,14 @@
-import { addBranch, part, type Network, type Part, type Cell } from "./model";
+import { instruction } from "./instructions";
+import {
+  blockAt,
+  depth,
+  ensureSpace,
+  addBranch,
+  part,
+  type Network,
+  type Part,
+  type Cell,
+} from "./model";
 import type { Pos } from "./Diagram";
 export const defaults = {
   address: true,
@@ -19,12 +29,7 @@ export type Settings = typeof defaults;
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem("ladderpad-display") || "{}");
-    // Earlier versions persisted align:true even when it was never selected.
-    return {
-      ...defaults,
-      ...saved,
-      align: saved.rail !== undefined && saved.align === true,
-    };
+    return {...defaults,...saved}
   } catch {
     return defaults;
   }
@@ -46,9 +51,46 @@ export function increment(value: string) {
   );
 }
 export const coil = (type: string) => ["OUT", "S", "R"].includes(type);
-export const outputBlock = (type: string) =>
-  ["TON", "TOF", "TONR", "CTU", "CTD", "CTUD"].includes(type);
-export const output = (type: string) => coil(type) || outputBlock(type);
+export const outputBlock = (type: string) => !!instruction(type);
+export const output = (type: string) =>
+  coil(type) || !!instruction(type)?.prefix;
+export function insertRow(n: Network, index: number) {
+  n.rows.forEach((row, r) =>
+    row.forEach((cell) => {
+      if (cell?.lanes && r < index && r + depth(cell) > index)
+        cell.lanes = cell.lanes.map((x) => (r + x >= index ? x + 1 : x));
+    }),
+  );
+  n.rows.splice(index, 0, Array(n.rows[0].length).fill(null));
+  n.links.splice(index, 0, n.links[index - 1]?.slice() || []);
+}
+export function wireBlock(n: Network, r: number, c: number) {
+  const cell = n.rows[r][c];
+  if (!cell?.lanes) return;
+  ensureSpace(n);
+  for (const pin of instruction(cell.type)!.pins) {
+    if (pin.type !== "BOOL") continue;
+    const y = r + cell.lanes[pin.row];
+    if (pin.side === "in") {
+      let x = c - 1;
+      while (
+        x >= 0 &&
+        !n.rows[y][x] &&
+        !blockAt(n, y, x) &&
+        !n.links[y].includes(x + 1) &&
+        !n.links[y - 1]?.includes(x + 1)
+      )
+        x--;
+      if (pin.row === 0 || x >= 0)
+        for (let k = x + 1; k < c; k++) n.rows[y][k] = part("wire");
+    } else {
+      let x = c + 1;
+      while (x < n.rows[y].length && !n.rows[y][x] && !blockAt(n, y, x)) x++;
+      if (x < n.rows[y].length)
+        for (let k = c + 1; k < x; k++) n.rows[y][k] = part("wire");
+    }
+  }
+}
 export function outputColumn(n: Network, r: number, c: number, align: boolean) {
   const row = n.rows[r];
   const existing = row.findIndex((cell) => cell && output(cell.type));
@@ -66,13 +108,42 @@ export function occupied(cell: Cell) {
 }
 export function connect(n: Network, r: number, c: number) {
   const row = n.rows[r];
+  if (n.rows[r][c]?.lanes) return wireBlock(n, r, c);
   const boundaries = [...n.links[r], ...(n.links[r - 1] || [])];
+  for (let col = 0; col < row.length; col++) {
+    const owner = blockAt(n, r, col);
+    if (owner) {
+      const lane = owner.cell.lanes!.indexOf(r - owner.r);
+      const pins = instruction(owner.cell.type)!.pins;
+      if (
+        !pins.some(
+          (pin) =>
+            pin.row === lane &&
+            pin.type === "BOOL" &&
+            pin.side === (col < c ? "out" : "in"),
+        )
+      ) {
+        boundaries.push(col < c ? col + 1 : col);
+      }
+    }
+  }
   // Stop at the nearest junction or existing cell. Empty space on the right
   // stays unconnected until another element is placed.
   let left = c;
-  while (left > 0 && !boundaries.includes(left) && !row[left - 1]) left--;
+  while (
+    left > 0 &&
+    !boundaries.includes(left) &&
+    !row[left - 1] &&
+    !blockAt(n, r, left - 1)
+  )
+    left--;
   let right = c + 1;
-  while (right < row.length && !boundaries.includes(right) && !row[right])
+  while (
+    right < row.length &&
+    !boundaries.includes(right) &&
+    !row[right] &&
+    !blockAt(n, r, right)
+  )
     right++;
   for (let x = left; x < c; x++) row[x] = part("wire");
   if (right < row.length || boundaries.includes(right)) {
@@ -85,6 +156,21 @@ export function clearCell(n: Network, r: number, c: number) {
     0,
     ...[...n.links[r], ...(n.links[r - 1] || [])].filter((x) => x <= c + 1),
   );
+  if (row[c]?.lanes) {
+    const item = row[c]!;
+    for (const pin of instruction(item.type)!.pins) {
+      if (pin.type !== "BOOL") continue;
+      const y = r + item.lanes![pin.row],
+        step = pin.side === "in" ? -1 : 1;
+      for (let x = c + step; n.rows[y][x]?.type === "wire"; x += step) {
+        const edge = step === 1 ? x : x + 1;
+        if (n.links[y].includes(edge) || n.links[y - 1]?.includes(edge)) break;
+        n.rows[y][x] = null;
+      }
+    }
+    row[c] = null;
+    return;
+  }
   if (!occupied(row[c])) {
     row[c] = null;
     return;
@@ -99,7 +185,17 @@ export function clearCell(n: Network, r: number, c: number) {
 }
 // Expand the grid at junctions so all parallel paths keep their endpoints.
 function column(n: Network, c: number) {
-  n.rows.forEach((row) => row.splice(c, 0, row[c] ? part("wire") : null));
+  n.rows.forEach((row, r) => {
+    const owner = blockAt(n, r, c);
+    const lane = owner?.cell.lanes?.indexOf(r - owner.r);
+    const wired =
+      owner &&
+      row[c - 1] &&
+      instruction(owner.cell.type)?.pins.some(
+        (p) => p.row === lane && p.side === "in" && p.type === "BOOL",
+      );
+    row.splice(c, 0, row[c] || wired ? part("wire") : null);
+  });
   n.links = n.links.map((xs) => xs.map((x) => (x > c ? x + 1 : x)));
 }
 export function insert(
@@ -110,6 +206,11 @@ export function insert(
   replace = false,
 ) {
   const row = n.rows[r];
+  const owner = blockAt(n, r, c);
+  if (owner && owner.r !== r) {
+    if (replace || p.lanes) throw Error("当前位置由跨行功能块占用");
+    column(n, c);
+  }
   if (!replace && occupied(row[c])) {
     const stop = Math.min(
       row.length,
@@ -117,14 +218,19 @@ export function insert(
     );
     let free = c;
     while (free < stop && occupied(row[free])) free++;
-    if (free === stop) column(n, c);
+    if (
+      free === stop ||
+      row.slice(c, free).some((item) => item?.lanes) ||
+      blockAt(n, r, free)
+    )
+      column(n, c);
     else {
       row.splice(free, 1);
       row.splice(c, 0, null);
     }
   }
   row[c] = p;
-  if (!replace) connect(n, r, c);
+  if (!replace || p.lanes) connect(n, r, c);
 }
 export function branch(
   n: Network,
@@ -134,10 +240,14 @@ export function branch(
   above = false,
 ) {
   const dest = above ? r : r + 1;
-  if (above || n.rows[dest]?.slice(start, end).some(Boolean)) {
-    const through = n.links[dest - 1]?.slice() || [];
-    n.rows.splice(dest, 0, Array(n.rows[0].length).fill(null));
-    n.links.splice(dest, 0, through);
+  if (
+    above ||
+    (n.rows[dest] && blockAt(n, dest, end)) ||
+    n.rows[dest]
+      ?.slice(start, end)
+      .some((cell, j) => cell || blockAt(n, dest, start + j))
+  ) {
+    insertRow(n, dest);
   }
   addBranch(n, r, start, end);
   return dest;
@@ -169,6 +279,13 @@ export function removeBranch(n: Network, r: number, c: number, above: boolean) {
 }
 export function removeRow(n: Network, r: number) {
   if (n.rows.length <= 1) return;
+  n.rows.forEach((row, y) =>
+    row.forEach((cell) => {
+      if (!cell?.lanes || y >= r || y + depth(cell) <= r) return;
+      if (cell.lanes.includes(r - y)) throw Error("请先移开功能块再删除引脚行");
+      cell.lanes = cell.lanes.map((x) => (x + y > r ? x - 1 : x));
+    }),
+  );
   // Only junctions crossing both sides of the removed row survive.
   if (r > 0)
     n.links[r - 1] = n.links[r - 1].filter((x) => n.links[r].includes(x));

@@ -10,6 +10,8 @@ import { SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
 import {
   branch,
   removeRow,
+  insertRow,
+  wireBlock,
   removeBranch,
   branchAt,
   shiftLink,
@@ -86,12 +88,15 @@ import {
   type Project,
 } from "./model";
 import { Diagram, Glyph, bounds, type Pos, type Range } from "./Diagram";
+import { ensureSpace, blockAt, depth } from "./model";
+import { instruction, type Pin } from "./instructions";
+import { BlockForm, type Bindings } from "./Block";
 import { Sheet, shareLink, exportFile } from "./files";
 import LZ from "lz-string";
 import "./style.css";
 
 type Library = Record<string, Project>;
-const key = "ladderpad-v1";
+const key = "ladderpad-v1.2";
 const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const initialPrefs = loadSettings();
@@ -99,17 +104,9 @@ function initial() {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || "null");
     if (saved) {
+      for (const project of Object.values(saved.lib as Library))
+        validate(project);
       validate(saved.lib[saved.id]);
-      for (const [id, project] of Object.entries(saved.lib as Library)) {
-        const index = examples.indexOf(project?.name);
-        if (index < 0) continue;
-        const legacy = example(index, true);
-        if (index === 7)
-          delete legacy.nets[0].rows[0].find((cell) => cell?.type === "CTU")!
-            .reset;
-        if (JSON.stringify(legacy) === JSON.stringify(project))
-          saved.lib[id] = example(index, initialPrefs.align);
-      }
       return saved;
     }
   } catch {}
@@ -259,20 +256,20 @@ function App() {
     file = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const addr = useRef<HTMLInputElement>(null);
-  const focusReset = useRef(false);
+  const [pinFocus, setPinFocus] = useState("");
   useEffect(() => {
     const el = view.current!;
     // A tap can dispatch a synthetic click on the dialog opened by pointerup.
-    function guardReset(e: TouchEvent) {
+    function guardPin(e: TouchEvent) {
       if (
         e.cancelable &&
         e.target instanceof Element &&
-        e.target.closest(".resetHit")
+        e.target.closest(".pinHit")
       )
         e.preventDefault();
     }
-    el.addEventListener("touchend", guardReset, { passive: false });
-    return () => el.removeEventListener("touchend", guardReset);
+    el.addEventListener("touchend", guardPin, { passive: false });
+    return () => el.removeEventListener("touchend", guardPin);
   }, []);
 
   const n = p.nets[ni],
@@ -305,13 +302,17 @@ function App() {
   useEffect(() => {
     if (modal) {
       dialog.current?.showModal();
+      if (modal === "功能块属性") {
+        const input =
+          dialog.current?.querySelector<HTMLInputElement>(
+            "input[data-active]",
+          ) || dialog.current?.querySelector<HTMLInputElement>("input[name]");
+        input?.focus();
+        input?.select();
+      }
       if (modal === "元件属性") {
-        const field = focusReset.current
-          ? dialog.current?.querySelector<HTMLInputElement>("[name=reset]")
-          : addr.current;
-        field?.focus();
-        field?.select();
-        focusReset.current = false;
+        addr.current?.focus();
+        addr.current?.select();
       }
     } else dialog.current?.close();
   }, [modal]);
@@ -355,6 +356,7 @@ function App() {
     const q = structuredClone(p);
     try {
       fn(q);
+      q.nets.forEach(ensureSpace);
       validate(q);
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e));
@@ -404,7 +406,13 @@ function App() {
   }
   function nextCell(a: Pos, step = 1, net = p.nets[a.i]) {
     const count = net.rows[0].length;
-    const index = a.r * count + a.c + step;
+    let index = a.r * count + a.c + step;
+    while (index >= 0 && index < count * net.rows.length) {
+      const row = Math.floor(index / count);
+      const owner = blockAt(net, row, index % count);
+      if (!owner || owner.r === row) break;
+      index += step;
+    }
     if (index >= 0 && index < count * net.rows.length)
       return bounds({ i: a.i, r: Math.floor(index / count), c: index % count });
     const i = a.i + step;
@@ -432,6 +440,9 @@ function App() {
     }
     const { i, r, c, endC } = s;
     const net = p.nets[i];
+    const reservation = blockAt(net, r, c);
+    if (reservation && reservation.r !== r && r === s.endR && c === endC)
+      return notify("此格由功能块占用，请选择旁边的空格");
     if (!occupied(net.rows[r][c])) replace = false;
     if (t === "branch" || t === "above" || t === "down") {
       const dest = t === "above" ? r : r + 1;
@@ -455,6 +466,8 @@ function App() {
       setTool("select");
       return;
     }
+    if ((r !== s.endR || c !== endC) && outputBlock(t))
+      return notify("请选一个格子作为功能块起点");
     if (t === "erase" || t === "wire" || r !== s.endR || c !== endC) {
       change(
         (q) =>
@@ -465,14 +478,22 @@ function App() {
             else if (t === "wire") {
               if (!occupied(old) || (r === s.endR && c === endC))
                 row[x] = part(t);
-            } else row[x] = old ? { ...old, type: t } : part(t);
+            } else row[x] = old && !old.lanes ? { ...old, type: t } : part(t);
           }),
         s,
       );
       return;
     }
     const target =
-      output(t) && prefs.align && !replace ? net.rows[r].length - 1 : c;
+      output(t) && prefs.align && !replace
+        ? net.rows[r].length - 1
+        : outputBlock(t) &&
+            !replace &&
+            c === 0 &&
+            !occupied(net.rows[r][0]) &&
+            !occupied(net.rows[r][1])
+          ? 1
+          : c;
     const old = net.rows[r][target];
     if (output(t) && prefs.align && !replace && occupied(old)) {
       notify("末格已有元件，可添加并联输出或在选区菜单中替换");
@@ -482,7 +503,7 @@ function App() {
     const suggestion = increment(previous);
     const value = prefs.increment && suggestion !== previous ? suggestion : "";
     const item =
-      replace && old
+      replace && old && !outputBlock(t) && !old.lanes
         ? { ...old, type: t }
         : part(t, value, outputBlock(t) ? "" : symbols.get(value) || "");
     const pos = { i, r, c: target };
@@ -492,7 +513,11 @@ function App() {
     if (
       !change((q) => {
         insert(q.nets[i], r, target, item, replace);
-        if (!prefs.align) grow(q.nets[i]);
+        if (
+          !prefs.align ||
+          instruction(t)?.pins.some((pin) => pin.side === "out")
+        )
+          grow(q.nets[i]);
         next = nextCell(pos, 1, q.nets[i]);
       }, focus)
     )
@@ -509,11 +534,24 @@ function App() {
       return;
     }
     setDraft(item);
-    open("元件属性");
+    setPinFocus("");
+    open(item.lanes ? "功能块属性" : "元件属性");
   }
   function duplicate() {
     if (!sel || !current || !occupied(current)) return;
     const { i, r, c } = sel;
+    if (current.lanes) {
+      const dest = r + depth(current);
+      change(
+        (q) => {
+          const a = q.nets[i];
+          for (let j = 0; j < depth(current); j++) insertRow(a, dest);
+          a.rows[dest][c] = structuredClone(current);
+        },
+        bounds({ i, r: dest, c }),
+      );
+      return;
+    }
     if (coil(current.type)) {
       change(
         (q) => {
@@ -531,12 +569,79 @@ function App() {
       bounds({ i, r, c: target }),
     );
   }
-  function edit(s: Range) {
+  function saveBlock(item: Part, bindings: Bindings, pin?: Pin) {
+    if (!sel) return;
+    const { i, r, c } = sel;
+    const net = p.nets[i];
+    const left = pin?.side === "in";
+    const target = pin
+      ? bounds({
+          i,
+          r: r + item.lanes![pin.row],
+          c: Math.max(0, c + (left ? -1 : 1)),
+        })
+      : nextCell(sel);
+    if (
+      pin &&
+      (target.c >= 40 || (left && c === 0 && net.rows[0].length === 40))
+    ) {
+      close();
+      return notify("已到 40 列上限，请先移动功能块");
+    }
+    remember(item.type, item.addr);
+    if (
+      change((q) => {
+        const n = q.nets[i];
+        n.rows[r][c] = item;
+        for (const entry of instruction(item.type)!.pins) {
+          const value = bindings[entry.key];
+          if (value === undefined || entry.type !== "BOOL") continue;
+          const input = entry.side === "in";
+          const y = r + item.lanes![entry.row],
+            x = c + (input ? -1 : 1);
+          const previous = n.rows[y][x];
+          if (previous && previous.type !== "wire") {
+            previous.addr = value;
+            previous.label = symbols.get(value) || previous.label;
+          } else if (value) {
+            n.rows[y][x] = part(
+              input ? "NO" : "OUT",
+              value,
+              symbols.get(value) || "",
+            );
+            connect(n, y, x);
+          }
+        }
+        if (pin && left && c === 0) {
+          n.rows.forEach((row) => row.unshift(null));
+          n.links = n.links.map((xs) => xs.map((x) => x + 1));
+        }
+        if (pin && !left && c === net.rows[0].length - 1)
+          n.rows.forEach((row) => row.push(null));
+      }, target)
+    ) {
+      setTool("select");
+      reveal(target);
+      if (pin)
+        notify(
+          pin.key +
+            " · 在选中格放置" +
+            (left ? "触点或导线" : "线圈或后续指令"),
+        );
+    }
+  }
+  function edit(s: Range, pin = "") {
     select(s);
+    const owner = blockAt(p.nets[s.i], s.r, s.c);
+    if (owner && owner.r !== s.r) {
+      edit(bounds({ i: s.i, r: owner.r, c: s.c }));
+      return;
+    }
     const a = p.nets[s.i].rows[s.r][s.c];
     if (a && a.type !== "wire") {
       setDraft(a);
-      open("元件属性");
+      setPinFocus(pin);
+      open(a.lanes ? "功能块属性" : "元件属性");
     } else open("选择指令");
   }
   function copy(cut = false) {
@@ -583,6 +688,11 @@ function App() {
           new Set([...a.links[r + j], ...clip.links[j].map((x) => x + c)]),
         );
       });
+      clip.rows.forEach((row, j) =>
+        row.forEach((item, k) => {
+          if (item?.lanes) wireBlock(a, r + j, c + k);
+        }),
+      );
     }, sel);
   }
   function resize(axis: string, remove = false) {
@@ -593,8 +703,7 @@ function App() {
       if (axis === "行") {
         if (remove) removeRow(a, r);
         else {
-          a.rows.splice(r + 1, 0, Array(a.rows[0].length).fill(null));
-          a.links.splice(r + 1, 0, a.links[r].slice());
+          insertRow(a, r + 1);
         }
       } else {
         if (remove && a.rows[0].length <= 2) return;
@@ -705,7 +814,15 @@ function App() {
       0,
       Math.min(net.rows.length - 1, (extend ? a.endR : a.r) + dy),
     );
-    const b = { i: a.i, r, c };
+    const block = blockAt(net, r, c);
+    const beyond = block ? block.r + depth(block.cell) : r;
+    const y =
+      block && !extend
+        ? dy > 0 && beyond < net.rows.length
+          ? beyond
+          : block.r
+        : r;
+    const b = { i: a.i, r: y, c };
     select(bounds(extend ? a : b, b));
     document
       .querySelector('[data-pos="' + [a.i, r, c].join(",") + '"]')
@@ -788,7 +905,7 @@ function App() {
         hold?: boolean;
         pan?: boolean;
         address?: boolean;
-        reset?: boolean;
+        pin?: string;
         timer?: number;
         moved?: boolean;
         cancel?: boolean;
@@ -826,7 +943,7 @@ function App() {
       link: link ? { i: link[0], r: link[1], c: link[2] } : undefined,
       pan: space.current || tool === "hand",
       address: target.classList.contains("addrHit"),
-      reset: target.classList.contains("resetHit"),
+      pin: target.getAttribute("data-pin") || undefined,
       x,
       y,
       start,
@@ -973,9 +1090,8 @@ function App() {
       open("编辑选区");
       return;
     }
-    if (g.reset && tool === "select") {
-      focusReset.current = true;
-      edit(bounds(b));
+    if (g.pin && tool === "select") {
+      edit(bounds(b), g.pin);
       return;
     }
     if (g.address && tool === "select") {
@@ -993,7 +1109,7 @@ function App() {
     return (
       <button
         key={t}
-        title={names[t] || t}
+        title={instruction(t)?.help || names[t] || t}
         className={tool === t ? "active" : ""}
         draggable
         onDragStart={(e) => e.dataTransfer.setData("application/ladder", t)}
@@ -1005,14 +1121,16 @@ function App() {
         <svg width="50" height="32" viewBox="-25 -17 50 34">
           <Glyph type={t} small />
         </svg>
-        {!compact && (names[t] || t)}
+        {!compact && (instruction(t)?.title || names[t] || t)}
       </button>
     );
   }
   function library() {
     return Object.entries(groups).map(([group, list], j) => {
       const items = (j === 0 ? [...list, "wire"] : list).filter((t) =>
-        (t + (names[t] || "")).toLowerCase().includes(search.toLowerCase()),
+        (t + (names[t] || "") + (instruction(t)?.title || ""))
+          .toLowerCase()
+          .includes(search.toLowerCase()),
       );
       return items.length ? (
         <details key={group + !!search} open={j === 0 || !!search}>
@@ -1076,7 +1194,11 @@ function App() {
     );
   }
   const cellWidth = Math.max(
-    84,
+    p.nets.some((net) =>
+      net.rows.some((row) => row.some((cell) => cell?.lanes)),
+    )
+      ? 116
+      : 84,
     (Math.min(116, (width - (innerWidth <= 1050 ? 112 : 138)) / 8) *
       prefs.spacing) /
       100,
@@ -1480,7 +1602,13 @@ function App() {
         }}
       />
       <dialog
-        className={modal === "编辑选区" ? "selectionDialog" : undefined}
+        className={
+          modal === "功能块属性"
+            ? "blockDialog"
+            : modal === "编辑选区"
+              ? "selectionDialog"
+              : undefined
+        }
         aria-label={modal}
         ref={dialog}
         onCancel={close}
@@ -1994,6 +2122,17 @@ function App() {
                 <button className="primary">保存</button>
               </form>
             )}
+            {modal === "功能块属性" && sel && draft.lanes && (
+              <BlockForm
+                key={draft.type}
+                item={draft}
+                net={p.nets[sel.i]}
+                pos={sel}
+                focus={pinFocus}
+                onSave={saveBlock}
+                onClose={close}
+              />
+            )}
             {modal === "元件属性" && (
               <form
                 onSubmit={(e) => {
@@ -2011,6 +2150,7 @@ function App() {
                   >
                     {Object.values(groups)
                       .flat()
+                      .filter((t) => !instruction(t))
                       .map((t) => (
                         <option key={t} value={t}>
                           {names[t] || t}
@@ -2107,31 +2247,10 @@ function App() {
                       </button>
                     ))}
                 </div>
-                {draft.type === "CTU" && (
-                  <label>
-                    复位输入 R
-                    <input
-                      name="reset"
-                      value={draft.reset || ""}
-                      placeholder="例如 I0.1"
-                      maxLength={16}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          reset: e.target.value.toUpperCase(),
-                        })
-                      }
-                    />
-                  </label>
-                )}
                 <label>
-                  {draft.type === "CTU"
-                    ? "预置值 PV"
-                    : groups["定时器"].includes(draft.type)
-                      ? "预置时间 PT"
-                      : groups["位逻辑"].includes(draft.type)
-                        ? "符号名称"
-                        : "参数 / 输入与输出"}
+                  {groups["位逻辑"].includes(draft.type)
+                    ? "符号名称"
+                    : "参数 / 输入与输出"}
                   <input
                     value={draft.label}
                     maxLength={60}
@@ -2181,6 +2300,11 @@ function App() {
                 </p>
                 <p>
                   单击地址直接输入，双击元件编辑属性。已有元件前插入会腾出位置，选区菜单可以替换。拖动支路竖线中段可调整端点。长按后拖动可移动元件，长按松开进入菜单。
+                </p>
+                <h4>功能块接线</h4>
+                <p>
+                  点击引脚可编辑参数。BOOL
+                  地址将写入旁边的触点或线圈；需串并联时点接线按钮，在对应行添加元件。空参数以问号保留。数据引脚使用常数或地址，输出需要可写地址。
                 </p>
                 <h4>键盘操作</h4>
                 <p>

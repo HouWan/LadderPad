@@ -811,9 +811,148 @@ main {
   }
 }
 
-.resetHit {
+.pinHit {
   cursor: pointer;
 }
-.resetHit:hover {
+.pinHit:hover {
   fill: #397af71a;
+}
+dialog.blockDialog {
+  width: min(480px, 96vw);
+}
+.blockIntro,
+.blockFooter,
+.pinGroup h4,
+.pinField button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.blockIntro b,
+.pinField code {
+  color: #205fd6;
+  background: #eaf2ff;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font: 600 14px monospace;
+}
+.blockIntro strong {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.blockForm p {
+  margin: 10px 0 14px;
+  font-size: 13px;
+}
+.pinGroup {
+  margin-bottom: 14px;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pinGroup h4 {
+  font-size: 13px;
+  margin: 0;
+  background: #f5f8fc;
+  color: #315eaa;
+  padding: 8px 13px;
+}
+.pinField {
+  display: grid;
+  grid-template-columns: 1fr 58px minmax(130px, 42%);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid #e3eaf4;
+}
+.pinField.focused {
+  background: #f0f6ff;
+}
+.pinField b,
+.pinField span {
+  display: block;
+}
+.pinField span {
+  font-size: 12px;
+  color: #62728a;
+  margin-top: 2px;
+}
+.pinField code {
+  font-size: 12px;
+  text-align: center;
+  padding: 4px;
+}
+.pinField button {
+  background: #edf4ff;
+  color: #185acf;
+}
+.out h4,
+.out code,
+.out button {
+  color: #057663;
+  background: #edf9f6;
+}
+.pinField input {
+  font: 15px monospace;
+  margin: 0;
+  padding: 10px 7px;
+}
+.pinField input::placeholder {
+  font: 12px system-ui;
+}
+.blockForm [role="alert"] {
+  grid-column: 1/-1;
+  color: #bf342c;
+}
+.blockFooter {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: -24px;
+  padding: 10px 0;
+  background: white;
+  border-top: 1px solid #e5ebf3;
+}
+@media (max-width: 460px) {
+  .blockDialog .body {
+    padding-inline: 12px;
+  }
+  .pinField {
+    padding: 6px;
+    grid-template-columns: 1fr 48px 45%;
+  }
+  .pinField button {
+    padding: 2px;
+    gap: 4px;
+  }
+}
+
+.pinBinding {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pinBinding button {
+  flex: none;
+  gap: 3px;
+  padding: 0 5px;
+  font-size: 12px;
+}
+.pinBinding button svg.lucide {
+  width: 15px;
+}
+.bindHint {
+  display: block;
+  line-height: 1.6;
+  color: #536881;
+  margin: 12px 0;
+}
+@media (max-width: 460px) {
+  .pinBinding button svg.lucide {
+    display: none;
+  }
+  .pinField input {
+    font-size: 14px;
+    padding-inline: 4px;
+  }
 }

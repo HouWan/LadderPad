@@ -1,10 +1,7 @@
+import { blockGroups, instruction, span, type DataType } from "./instructions";
 export const groups: Record<string, string[]> = {
   位逻辑: ["NO", "NC", "OUT", "S", "R", "P", "N", "NOT", "NOP"],
-  定时器: ["TON", "TOF", "TONR"],
-  计数器: ["CTU", "CTD", "CTUD"],
-  比较指令: ["==", "<>", ">", "<", ">=", "<="],
-  传送指令: ["MOV_B", "MOV_W", "MOV_D", "MOV_R"],
-  数学运算: ["ADD", "SUB", "MUL", "DIV"],
+  ...blockGroups,
   程序控制: ["JMP", "LBL", "CALL", "RET"],
   自定义: ["BLOCK"],
 };
@@ -24,7 +21,10 @@ export const names: Record<string, string> = {
 };
 export const kinds = Object.values(groups).flat();
 export type Part = {
-  reset?: string;
+  params?: Record<string, string>;
+  dataType?: DataType;
+  // Relative row of each pin pair. Branches may insert intermediate rows.
+  lanes?: number[];
   type: string;
   addr: string;
   label: string;
@@ -37,7 +37,7 @@ export type Network = {
   rows: Cell[][];
   links: number[][];
 };
-export type Project = { name: string; nets: Network[] };
+export type Project = { format: 2; name: string; nets: Network[] };
 // Each link is a column boundary joining this row to the next one.
 export interface Simulator {
   scan(
@@ -47,7 +47,38 @@ export interface Simulator {
   ): ReadonlyMap<string, boolean | number>;
 }
 export function part(type: string, addr = "", label = ""): Part {
-  return { type, addr, label, note: "" };
+  const def = instruction(type);
+  const p: Part = { type, addr, label, note: "" };
+  if (def) {
+    p.params = {};
+    p.lanes = Array.from({ length: span(def) }, (_, i) => i);
+    if (def.types) p.dataType = def.types[0];
+  }
+  return p;
+}
+export function depth(cell: Cell) {
+  return (cell?.lanes?.at(-1) ?? 0) + 1;
+}
+export function blockAt(n: Network, r: number, c: number) {
+  for (let y = r; y >= 0; y--) {
+    const cell = n.rows[y]?.[c];
+    if (!cell) continue;
+    if (cell.lanes && y + depth(cell) > r) return { cell, r: y, c };
+    break;
+  }
+}
+export function ensureSpace(n: Network) {
+  let required = n.rows.length;
+  n.rows.forEach((row, r) =>
+    row.forEach((cell) => {
+      required = Math.max(required, r + depth(cell));
+    }),
+  );
+  if (required > 60) throw Error("功能块超出 60 行上限");
+  while (n.rows.length < required) {
+    n.rows.push(Array(n.rows[0].length).fill(null));
+    n.links.push([]);
+  }
 }
 export function network(title = "", cols = 8): Network {
   return {
@@ -76,6 +107,12 @@ export const examples = [
   "计数控制",
   "顺序控制",
   "星三角启动示意",
+  "保持延时",
+  "减计数",
+  "双向计数",
+  "数据传送",
+  "数值比较",
+  "四则运算",
 ];
 export function example(i: number, align = false): Project {
   const nets: Network[] = [];
@@ -83,16 +120,28 @@ export function example(i: number, align = false): Project {
     const n = network(title);
     const parse = (s: string) => {
       const [type, a, l] = s.split(" ");
-      return part(type, a, l);
+      const def = instruction(type);
+      if (!def) return part(type, a, l);
+      const item = part(type, def.prefix ? a : "");
+      for (const entry of s.split(" ").slice(def.prefix ? 2 : 1)) {
+        const [key, value] = entry.split("=");
+        item.params![key] = value;
+      }
+      return item;
     };
     inputs.forEach((input, c) => (n.rows[0][c] = parse(input)));
-    const target = align ? n.rows[0].length - 1 : inputs.length;
+    const target =
+      align &&
+      !instruction(out.split(" ")[0])?.pins.some((pin) => pin.side === "out")
+        ? n.rows[0].length - 1
+        : inputs.length;
     for (let j = inputs.length; j < target; j++) n.rows[0][j] = part("wire");
     n.rows[0][target] = parse(out);
     if (hold) {
       addBranch(n, 0, 0, 1);
       n.rows[1][0] = part("NO", parse(out).addr, "自锁触点");
     }
+    ensureSpace(n);
     nets.push(n);
     return n;
   }
@@ -100,6 +149,15 @@ export function example(i: number, align = false): Project {
     stop = "NC I0.1 停止按钮",
     motor = "OUT Q0.0 电机",
     running = "NO Q0.0 电机运行";
+  function counterRung(title: string, out: string, inputs: string[]) {
+    const n = rung(title, [inputs[0]], out);
+    const col = n.rows[0].findIndex((p) => p?.lanes);
+    inputs.slice(1).forEach((line, index) => {
+      const [type, addr, label] = line.split(" ");
+      n.rows[index + 1][0] = part(type, addr, label);
+      for (let c = 1; c < col; c++) n.rows[index + 1][c] = part("wire");
+    });
+  }
   switch (i) {
     case 0:
       rung("电机启停与自锁", [start, stop, "NC I0.2 过载保护"], motor, true);
@@ -132,8 +190,7 @@ export function example(i: number, align = false): Project {
       rung("周期信号", ["NO SM0.5 时钟位"], "OUT Q0.0 指示灯");
       break;
     case 7:
-      const count = rung("计数", ["NO I0.0 脉冲"], "CTU C0 PV=10");
-      count.rows[0].find((cell) => cell?.type === "CTU")!.reset = "I0.1";
+      counterRung("计数", "CTU C0 PV=10", ["NO I0.0 脉冲", "NO I0.1 复位"]);
       rung("到达预设值", ["NO C0"], "OUT Q0.0 指示灯");
       break;
     case 8:
@@ -147,14 +204,47 @@ export function example(i: number, align = false): Project {
       rung("星形", [running, "NC T37", "NC Q0.2"], "OUT Q0.1 星形");
       rung("三角形", [running, "NO T37", "NC Q0.1"], "OUT Q0.2 三角形");
       break;
+    case 10:
+      rung("累计运行时间", [running], "TONR T1 PT=100");
+      break;
+    case 11:
+      counterRung("库存递减", "CTD C1 PV=20", ["NO I0.0 出库", "NO I0.1 装载"]);
+      break;
+    case 12:
+      counterRung("进出计数", "CTUD C2 PV=15", [
+        "NO I0.0 进入",
+        "NO I0.1 离开",
+        "NO I0.2 复位",
+      ]);
+      break;
+    case 13:
+      for (const [code, from, to] of [
+        ["MOV_B", "VB0", "VB10"],
+        ["MOV_W", "VW2", "VW12"],
+        ["MOV_D", "VD4", "VD14"],
+        ["MOV_R", "VD8", "VD18"],
+      ]) {
+        rung(code, [start], code + " IN=" + from + " OUT=" + to);
+      }
+      break;
+    case 14: {
+      const n = rung("达到目标值", ["NO M0.0 启用"], ">= IN1=VW0 IN2=100");
+      n.rows[0][2] = part("OUT", "Q0.0", "达标");
+      break;
+    }
+    case 15:
+      for (const code of ["ADD", "SUB", "MUL", "DIV"])
+        rung(code, [start], code + " IN1=VW0 IN2=2 OUT=VW10");
+      break;
     default:
       nets.push(network());
   }
-  return { name: examples[i] || "未命名工程", nets };
+  return { format: 2, name: examples[i] || "未命名工程", nets };
 }
 export function validate(p: Project) {
   const str = (v: unknown) => typeof v === "string" && v.length <= 500;
   if (
+    p.format !== 2 ||
     !str(p.name) ||
     !Array.isArray(p.nets) ||
     !p.nets.length ||
@@ -179,7 +269,7 @@ export function validate(p: Project) {
                 c === null ||
                 ([...kinds, "wire"].includes(c.type) &&
                   [c.addr, c.label, c.note].every(str) &&
-                  (c.reset === undefined || str(c.reset))),
+                  validBlock(c)),
             ) &&
             Array.isArray(n.links[r]) &&
             n.links[r].every(
@@ -193,5 +283,39 @@ export function validate(p: Project) {
     )
   )
     throw Error("工程格式错误或超过限制（100 个网络，每个最多 60 行、40 列）");
+  for (const n of p.nets) {
+    n.rows.forEach((row, r) =>
+      row.forEach((cell, c) => {
+        if (!cell?.lanes) return;
+        for (let k = 1; k < depth(cell); k++) {
+          if (n.rows[r + k]?.[c] !== null)
+            throw Error("功能块需要连续的空格，请先移开下方元件");
+        }
+      }),
+    );
+  }
   return p;
+}
+function validBlock(p: Part) {
+  const def = instruction(p.type);
+  if (!def) return !p.lanes && !p.params;
+  const lanes = p.lanes;
+  return (
+    Array.isArray(lanes) &&
+    lanes.length === span(def) &&
+    lanes[0] === 0 &&
+    lanes.every(
+      (x, i) => Number.isInteger(x) && x < 60 && (!i || x > lanes[i - 1]),
+    ) &&
+    (!def.types || def.types.includes(p.dataType!)) &&
+    p.params &&
+    typeof p.params === "object" &&
+    !Array.isArray(p.params) &&
+    Object.entries(p.params).every(
+      ([key, v]) =>
+        def.pins.some((pin) => pin.key === key && pin.type !== "BOOL") &&
+        typeof v === "string" &&
+        v.length <= 40,
+    )
+  );
 }
