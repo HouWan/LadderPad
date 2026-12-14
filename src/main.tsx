@@ -6,6 +6,25 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
+import {
+  branch,
+  removeRow,
+  removeBranch,
+  branchAt,
+  shiftLink,
+  insert,
+  connect,
+  occupied,
+  coil,
+  output,
+  outputBlock,
+  outputColumn,
+  clearCell,
+  grow,
+  loadSettings,
+  increment,
+} from "./editing";
 import { createRoot } from "react-dom/client";
 import {
   MousePointer2,
@@ -43,7 +62,12 @@ import {
   ArrowUp,
   ArrowDown,
   Scissors,
-  Settings2,
+  SquarePen,
+  CopyPlus,
+  Replace,
+  Rows3,
+  Columns3,
+  Unplug,
   FileImage,
   FileJson,
   Printer,
@@ -57,7 +81,6 @@ import {
   examples,
   network,
   validate,
-  addBranch,
   type Part,
   type Network,
   type Project,
@@ -71,15 +94,26 @@ type Library = Record<string, Project>;
 const key = "ladderpad-v1";
 const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const initialPrefs = loadSettings();
 function initial() {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || "null");
     if (saved) {
       validate(saved.lib[saved.id]);
+      for (const [id, project] of Object.entries(saved.lib as Library)) {
+        const index = examples.indexOf(project?.name);
+        if (index < 0) continue;
+        const legacy = example(index, true);
+        if (index === 7)
+          delete legacy.nets[0].rows[0].find((cell) => cell?.type === "CTU")!
+            .reset;
+        if (JSON.stringify(legacy) === JSON.stringify(project))
+          saved.lib[id] = example(index, initialPrefs.align);
+      }
       return saved;
     }
   } catch {}
-  return { id: "demo", lib: { demo: example(0) } };
+  return { id: "demo", lib: { demo: example(0, initialPrefs.align) } };
 }
 const boot: { id: string; lib: Library } = initial();
 const origin = { i: 0, r: 0, c: 0 };
@@ -92,6 +126,81 @@ function locate(x: number, y: number, node = false) {
   let [i, r, c] = str.split(",").map(Number);
   if (!node && el?.hasAttribute("data-node")) c = Math.max(0, c - 1);
   return { i, r, c };
+}
+function BranchPreview({
+  above = false,
+  output = false,
+  remove = false,
+}: {
+  above?: boolean;
+  output?: boolean;
+  remove?: boolean;
+}) {
+  const base = above ? 44 : 14;
+  const target = 58 - base;
+  const accent = remove ? "#c94743" : "#2368ec";
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 124 58"
+      className="branchPreview"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d={
+          output
+            ? "M5 14H62M80 14H114M114 4V54"
+            : `M5 ${base}H56M68 ${base}H119`
+        }
+      />
+      <g
+        transform={
+          output
+            ? "translate(71 14) scale(.66)"
+            : `translate(62 ${base}) scale(.66)`
+        }
+      >
+        <Glyph type={output ? "OUT" : "NO"} />
+      </g>
+      <g stroke={accent} color={accent}>
+        <path
+          d={
+            output
+              ? "M26 14V44H62M80 44H114"
+              : `M23 ${base}V${target}H50 M74 ${target}H101V${base}`
+          }
+        />
+        {output ? (
+          <g transform="translate(71 44) scale(.66)" strokeDasharray="4 4">
+            <Glyph type="OUT" />
+          </g>
+        ) : (
+          <g transform={`translate(62 ${target})`}>
+            <circle
+              r="10"
+              fill={remove ? "#fff1f0" : "#e8f1ff"}
+              stroke="none"
+            />
+            <path d={remove ? "M-4 -4L4 4M4 -4L-4 4" : "M-5 0H5M0 -5V5"} />
+          </g>
+        )}
+        <circle
+          cx={output ? 26 : 23}
+          cy={base}
+          r="3.5"
+          fill={accent}
+          stroke="none"
+        />
+        {!output && (
+          <circle cx="101" cy={base} r="3.5" fill={accent} stroke="none" />
+        )}
+      </g>
+    </svg>
+  );
 }
 function IconButton({
   name,
@@ -150,13 +259,29 @@ function App() {
     file = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const addr = useRef<HTMLInputElement>(null);
+  const focusReset = useRef(false);
+  useEffect(() => {
+    const el = view.current!;
+    // A tap can dispatch a synthetic click on the dialog opened by pointerup.
+    function guardReset(e: TouchEvent) {
+      if (
+        e.cancelable &&
+        e.target instanceof Element &&
+        e.target.closest(".resetHit")
+      )
+        e.preventDefault();
+    }
+    el.addEventListener("touchend", guardReset, { passive: false });
+    return () => el.removeEventListener("touchend", guardReset);
+  }, []);
+
   const n = p.nets[ni],
     current = sel && p.nets[sel.i]?.rows[sel.r]?.[sel.c];
   const symbols = new Map<string, string>();
   for (const net of p.nets)
     for (const row of net.rows)
       for (const cell of row)
-        if (cell?.addr)
+        if (cell?.addr && !outputBlock(cell.type))
           symbols.set(cell.addr, cell.label || symbols.get(cell.addr) || "");
   useEffect(() => {
     try {
@@ -180,7 +305,14 @@ function App() {
   useEffect(() => {
     if (modal) {
       dialog.current?.showModal();
-      if (modal === "元件属性") addr.current?.focus();
+      if (modal === "元件属性") {
+        const field = focusReset.current
+          ? dialog.current?.querySelector<HTMLInputElement>("[name=reset]")
+          : addr.current;
+        field?.focus();
+        field?.select();
+        focusReset.current = false;
+      }
     } else dialog.current?.close();
   }, [modal]);
   useEffect(() => {
@@ -207,6 +339,9 @@ function App() {
   function switchTo(next: string, project?: Project) {
     if (project) setLib({ ...lib, [next]: project });
     setId(next);
+    setRecent([]);
+    lastAddr.current = {};
+    setInline(undefined);
     setPast([]);
     setFuture([]);
     select(undefined);
@@ -218,18 +353,20 @@ function App() {
   }
   function change(fn: (q: Project) => void, focus?: Range) {
     const q = structuredClone(p);
-    fn(q);
     try {
+      fn(q);
       validate(q);
     } catch (e) {
-      notify(String(e));
+      notify(e instanceof Error ? e.message : String(e));
       return;
     }
+    last.current.time = 0;
     setPast([...past.slice(-79), p]);
     setFuture([]);
     setLib({ ...lib, [id]: q });
     select(focus);
     open("");
+    return true;
   }
   function undo(back = true) {
     const stack = back ? past : future;
@@ -245,7 +382,49 @@ function App() {
     for (let r = s.r; r <= s.endR; r++)
       for (let c = s.c; c <= s.endC; c++) fn(r, c);
   }
-  function place(t: string, s = sel) {
+  const [prefs, setPrefs] = useState(initialPrefs);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [inline, setInline] = useState<Pos>();
+  const [ghost, setGhost] = useState<{ type: string; x: number; y: number }>();
+  const [touch, setTouch] = useState(false);
+  const space = useRef(false);
+  const lastAddr = useRef<Record<string, string>>({});
+  useEffect(() => {
+    try {
+      localStorage.setItem("ladderpad-display", JSON.stringify(prefs));
+    } catch {}
+    document.documentElement.classList.toggle("night", prefs.dark);
+  }, [prefs]);
+  function remember(type: string, value: string) {
+    if (!value) return;
+    lastAddr.current[type] = value;
+    setRecent((list) =>
+      [value, ...list.filter((x) => x !== value)].slice(0, 6),
+    );
+  }
+  function nextCell(a: Pos, step = 1, net = p.nets[a.i]) {
+    const count = net.rows[0].length;
+    const index = a.r * count + a.c + step;
+    if (index >= 0 && index < count * net.rows.length)
+      return bounds({ i: a.i, r: Math.floor(index / count), c: index % count });
+    const i = a.i + step;
+    const other = p.nets[i];
+    if (!other) return bounds(a);
+    return bounds({
+      i,
+      r: step > 0 ? 0 : other.rows.length - 1,
+      c: step > 0 ? 0 : other.rows[0].length - 1,
+    });
+  }
+  function reveal(a: Pos) {
+    setFold((old) => old.filter((i) => i !== a.i));
+    requestAnimationFrame(() =>
+      document
+        .querySelector('[data-pos="' + [a.i, a.r, a.c].join(",") + '"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+    );
+  }
+  function place(t: string, s = sel, replace = false) {
     if (innerWidth <= 900) setSidebar(false);
     if (!s) {
       setTool(tool === t ? "select" : t);
@@ -253,29 +432,13 @@ function App() {
     }
     const { i, r, c, endC } = s;
     const net = p.nets[i];
-    if (
-      t === "branch" &&
-      net.rows[r + 1]
-        ?.slice(c, endC + 1)
-        .some((cell) => cell && cell.type !== "wire")
-    ) {
+    if (!occupied(net.rows[r][c])) replace = false;
+    if (t === "branch" || t === "above" || t === "down") {
+      const dest = t === "above" ? r : r + 1;
       change(
         (q) => {
           const a = q.nets[i];
-          a.rows.splice(r + 1, 0, Array(a.rows[0].length).fill(null));
-          a.links.splice(r + 1, 0, a.links[r].slice());
-          addBranch(a, r, c, endC + 1);
-        },
-        bounds({ i, r: r + 1, c }),
-      );
-      setTool("select");
-      return;
-    }
-    if (t === "branch" || t === "down") {
-      change(
-        (q) => {
-          const a = q.nets[i];
-          if (t === "branch") addBranch(a, r, c, endC + 1);
+          if (t !== "down") branch(a, r, c, endC + 1, t === "above");
           else {
             if (!a.rows[r + 1]) {
               a.rows.push(Array(a.rows[0].length).fill(null));
@@ -287,27 +450,86 @@ function App() {
               : [...a.links[r], x];
           }
         },
-        bounds({ i, r: r + 1, c }),
+        bounds({ i, r: dest, c }),
       );
       setTool("select");
       return;
     }
-    change(
-      (q) =>
-        each(s, (y, x) => {
-          const row = q.nets[i].rows[y],
-            old = row[x];
-          if (t === "erase")
-            row[x] = old && old.type !== "wire" ? part("wire") : null;
-          else if (t === "wire") row[x] = part(t);
-          else row[x] = old ? { ...old, type: t } : part(t);
-        }),
-      s,
-    );
-    if (t !== "erase" && t !== "wire" && r === s.endR && c === endC) {
-      setDraft({ ...(net.rows[r][c] || part(t)), type: t });
-      open("元件属性");
+    if (t === "erase" || t === "wire" || r !== s.endR || c !== endC) {
+      change(
+        (q) =>
+          each(s, (y, x) => {
+            const row = q.nets[i].rows[y],
+              old = row[x];
+            if (t === "erase") clearCell(q.nets[i], y, x);
+            else if (t === "wire") {
+              if (!occupied(old) || (r === s.endR && c === endC))
+                row[x] = part(t);
+            } else row[x] = old ? { ...old, type: t } : part(t);
+          }),
+        s,
+      );
+      return;
     }
+    const target =
+      output(t) && prefs.align && !replace ? net.rows[r].length - 1 : c;
+    const old = net.rows[r][target];
+    if (output(t) && prefs.align && !replace && occupied(old)) {
+      notify("末格已有元件，可添加并联输出或在选区菜单中替换");
+      return;
+    }
+    const previous = lastAddr.current[t] || "";
+    const suggestion = increment(previous);
+    const value = prefs.increment && suggestion !== previous ? suggestion : "";
+    const item =
+      replace && old
+        ? { ...old, type: t }
+        : part(t, value, outputBlock(t) ? "" : symbols.get(value) || "");
+    const pos = { i, r, c: target };
+    const focus = bounds(pos);
+
+    let next = focus;
+    if (
+      !change((q) => {
+        insert(q.nets[i], r, target, item, replace);
+        if (!prefs.align) grow(q.nets[i]);
+        next = nextCell(pos, 1, q.nets[i]);
+      }, focus)
+    )
+      return;
+    reveal(pos);
+    if (["P", "N", "NOT", "NOP", "RET"].includes(t)) {
+      select(next);
+      return;
+    }
+    if (prefs.quick && !replace) {
+      remember(t, item.addr);
+      select(next);
+      reveal(next);
+      return;
+    }
+    setDraft(item);
+    open("元件属性");
+  }
+  function duplicate() {
+    if (!sel || !current || !occupied(current)) return;
+    const { i, r, c } = sel;
+    if (coil(current.type)) {
+      change(
+        (q) => {
+          const a = q.nets[i];
+          branch(a, r, c, c + 1);
+          a.rows[r + 1][c] = { ...current };
+        },
+        bounds({ i, r: r + 1, c }),
+      );
+      return;
+    }
+    const target = Math.min(c + 1, p.nets[i].rows[r].length - 1);
+    change(
+      (q) => insert(q.nets[i], r, target, { ...current }),
+      bounds({ i, r, c: target }),
+    );
   }
   function edit(s: Range) {
     select(s);
@@ -346,10 +568,11 @@ function App() {
   function paste() {
     if (!clip || !sel) return;
     const { i, r, c } = sel;
-    if (c + clip.rows[0].length > p.nets[i].rows[0].length)
-      return notify("请先增加列数");
+    if (c + clip.rows[0].length > 40) return notify("请先增加列数");
     change((q) => {
       const a = q.nets[i];
+      while (a.rows[0].length < c + clip.rows[0].length)
+        for (const row of a.rows) row.push(null);
       clip.rows.forEach((row, j) => {
         if (!a.rows[r + j]) {
           a.rows.push(Array(a.rows[0].length).fill(null));
@@ -368,18 +591,11 @@ function App() {
     change((q) => {
       const a = q.nets[i];
       if (axis === "行") {
-        if (remove && a.rows.length === 1) return;
-        a.rows.splice(
-          remove ? r : r + 1,
-          +remove,
-          ...(remove ? [] : [Array(a.rows[0].length).fill(null)]),
-        );
-        a.links.splice(
-          remove ? r : r + 1,
-          +remove,
-          ...(remove ? [] : [a.links[r].slice()]),
-        );
-        a.links[a.links.length - 1] = [];
+        if (remove) removeRow(a, r);
+        else {
+          a.rows.splice(r + 1, 0, Array(a.rows[0].length).fill(null));
+          a.links.splice(r + 1, 0, a.links[r].slice());
+        }
       } else {
         if (remove && a.rows[0].length <= 2) return;
         a.rows.forEach((row, y) =>
@@ -397,8 +613,69 @@ function App() {
       }
     });
   }
-  function scale(z: number) {
-    setZoom(Math.max(40, Math.min(240, Math.round(z))));
+  function scale(z: number, x?: number, y?: number) {
+    const el = view.current!,
+      rect = el.getBoundingClientRect();
+    const dx = (x ?? rect.left + rect.width / 2) - rect.left,
+      dy = (y ?? rect.top + rect.height / 2) - rect.top;
+    const next = Math.max(5, Math.min(240, Math.round(z)));
+    const left = ((el.scrollLeft + dx) * next) / zoom - dx,
+      top = ((el.scrollTop + dy) * next) / zoom - dy;
+    setZoom(next);
+    requestAnimationFrame(() => el.scrollTo(left, top));
+  }
+  function fit() {
+    const el = view.current!,
+      paper = el.querySelector<HTMLElement>(".paper")!;
+    const last = paper.querySelector<HTMLElement>(".add")!;
+    const h =
+      ((last.getBoundingClientRect().bottom -
+        paper.getBoundingClientRect().top) *
+        100) /
+        zoom +
+      20;
+    setZoom(
+      Math.max(
+        1,
+        Math.floor(
+          100 *
+            Math.min(el.clientWidth / paper.offsetWidth, el.clientHeight / h),
+        ),
+      ),
+    );
+    el.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    const el = view.current!;
+    function wheel(e: WheelEvent) {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        scale(zoom * Math.exp(-e.deltaY * 0.003), e.clientX, e.clientY);
+      }
+    }
+    function reset() {
+      space.current = false;
+    }
+    function release(e: KeyboardEvent) {
+      if (e.code === "Space") reset();
+    }
+    el.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", reset);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", reset);
+    };
+  }, [zoom]);
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      setFull(!full);
+      notify("浏览器限制全屏，已切换专注模式");
+    }
   }
   function renameNetwork(i: number, menu = false) {
     setNi(i);
@@ -445,7 +722,9 @@ function App() {
       const k = e.key.toLowerCase(),
         cmd = e.metaKey || e.ctrlKey;
       if (cmd) {
-        if (k === "z") undo(!e.shiftKey);
+        if (k === "d" && sel) duplicate();
+        else if (k === "enter") addNet();
+        else if (k === "z") undo(!e.shiftKey);
         else if (k === "y") undo(false);
         else if (k === "c") copy();
         else if (k === "x") copy(true);
@@ -461,6 +740,17 @@ function App() {
             ),
           );
         } else return;
+      } else if (k === " ") {
+        space.current = true;
+      } else if (k === "tab" && sel) {
+        const pos = nextCell(sel, e.shiftKey ? -1 : 1);
+        select(pos);
+        reveal(pos);
+      } else if (prefs.keys && /^f[4-8]$/.test(k)) {
+        place(
+          ["NO", "NC", "OUT", "wire", "down"][+k[1] - 4],
+          sel || bounds(origin),
+        );
       } else if (k === "escape") {
         action("select");
         setFull(false);
@@ -476,7 +766,8 @@ function App() {
       } else if (k === "b") place("branch");
       else if (k === "v") action("select");
       else if (k === "h") action("hand");
-      else if (/^[1-5]$/.test(k)) place(groups["位逻辑"][+k - 1]);
+      else if (/^[1-5]$/.test(k))
+        place(groups["位逻辑"][+k - 1], sel || bounds(origin));
       else return;
       e.preventDefault();
     }
@@ -493,6 +784,11 @@ function App() {
         top: number;
         start?: Pos;
         node?: Pos;
+        link?: Pos;
+        hold?: boolean;
+        pan?: boolean;
+        address?: boolean;
+        reset?: boolean;
         timer?: number;
         moved?: boolean;
         cancel?: boolean;
@@ -514,6 +810,7 @@ function App() {
     points.set(e.pointerId, [x, y]);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (points.size > 1) {
+      setGhost(undefined);
       const g = gesture.current!;
       clearTimeout(g.timer);
       g.cancel = true;
@@ -522,7 +819,14 @@ function App() {
     }
     const start = locate(x, y),
       node = locate(x, y, true);
+    setTouch(e.pointerType !== "mouse");
+    const target = e.target as Element;
+    const link = target.getAttribute("data-link")?.split(",").map(Number);
     gesture.current = {
+      link: link ? { i: link[0], r: link[1], c: link[2] } : undefined,
+      pan: space.current || tool === "hand",
+      address: target.classList.contains("addrHit"),
+      reset: target.classList.contains("resetHit"),
       x,
       y,
       start,
@@ -531,12 +835,17 @@ function App() {
       top: view.current!.scrollTop,
       z: zoom,
     };
-    if (start && tool === "select" && e.pointerType !== "mouse")
+    if (
+      start &&
+      !gesture.current.pan &&
+      tool === "select" &&
+      e.pointerType !== "mouse"
+    )
       gesture.current.timer = window.setTimeout(() => {
-        gesture.current!.cancel = true;
+        if (!gesture.current) return;
+        gesture.current.hold = true;
         select(bounds(start));
-        open("编辑选区");
-      }, 560);
+      }, 380);
   }
   function drag(e: ReactPointerEvent) {
     const g = gesture.current;
@@ -544,36 +853,72 @@ function App() {
     const x = e.clientX,
       y = e.clientY;
     points.set(e.pointerId, [x, y]);
-    if (points.size === 2 && g.dist) return scale((g.z * distance()) / g.dist);
+    if (points.size === 2 && g.dist) {
+      const [a, b] = Array.from(points.values());
+      return scale(
+        (g.z * distance()) / g.dist,
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+      );
+    }
     if (g.cancel || Math.hypot(x - g.x, y - g.y) < 6) return;
     g.moved = true;
     clearTimeout(g.timer);
     const to = locate(x, y);
     if (
-      tool === "hand" ||
+      g.pan ||
       !g.start ||
-      (!g.node && e.pointerType === "touch" && tool !== "box")
+      (!g.link &&
+        !g.node &&
+        !g.hold &&
+        e.pointerType === "touch" &&
+        tool !== "box" &&
+        tool !== "wire")
     ) {
       view.current!.scrollTo(g.left + g.x - x, g.top + g.y - y);
+      return;
+    }
+    const item = p.nets[g.start.i].rows[g.start.r][g.start.c];
+    if (
+      g.link ||
+      (!g.node && tool === "select" && item && occupied(item) && !e.shiftKey)
+    ) {
+      setGhost({ type: g.link ? "down" : item!.type, x, y });
+      if (to) select(bounds(to));
       return;
     }
     if (to && to.i === g.start.i) select(bounds(g.start, to));
   }
   function up(e: ReactPointerEvent) {
+    setGhost(undefined);
     points.delete(e.pointerId);
     const g = gesture.current;
     if (!g) return;
     clearTimeout(g.timer);
     if (points.size === 0) gesture.current = undefined;
-    if (g.cancel || e.type === "pointercancel" || tool === "hand") return;
+    if (g.cancel || e.type === "pointercancel" || g.pan) return;
     const a = g.start,
       b = locate(e.clientX, e.clientY);
+    if (g.moved && g.link) {
+      const from = g.link;
+      const svg = view.current!.querySelector<SVGSVGElement>(
+        'svg[data-net="' + from.i + '"]',
+      );
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const cols = p.nets[from.i].rows[0].length;
+      const unit = rect.width / svg.viewBox.baseVal.width;
+      const x = Math.round(((e.clientX - rect.left) / unit - 40) / cellWidth);
+      if (x >= 0 && x <= cols && x !== from.c)
+        change((q) => shiftLink(q.nets[from.i], from, x));
+      return;
+    }
     if (!a || !b) {
       if (!g.moved) select(undefined);
       return;
     }
     if (g.moved) {
-      if (g.node) {
+      if (g.node && tool !== "wire") {
         const end = locate(e.clientX, e.clientY, true),
           from = g.node;
         if (end && end.i === from.i) {
@@ -599,7 +944,11 @@ function App() {
             });
         }
       } else if (a.i === b.i && tool === "wire") place(tool, bounds(a, b));
-      else if (tool === "select" && e.pointerType === "mouse" && !e.shiftKey) {
+      else if (
+        tool === "select" &&
+        (g.hold || e.pointerType !== "touch") &&
+        !e.shiftKey
+      ) {
         const source = p.nets[a.i].rows[a.r][a.c];
         const target = p.nets[b.i].rows[b.r][b.c];
         if (
@@ -608,8 +957,10 @@ function App() {
           (!target || target.type === "wire")
         ) {
           change((q) => {
-            q.nets[a.i].rows[a.r][a.c] = part("wire");
+            clearCell(q.nets[a.i], a.r, a.c);
             q.nets[b.i].rows[b.r][b.c] = source;
+            connect(q.nets[b.i], b.r, b.c);
+            if (!prefs.align) grow(q.nets[b.i]);
           }, bounds(b));
         }
       }
@@ -617,6 +968,21 @@ function App() {
     }
     const s = bounds(e.shiftKey && sel?.i === a.i ? sel : a, b);
     if (!["select", "box"].includes(tool)) return place(tool, s);
+    if (g.hold) {
+      select(s);
+      open("编辑选区");
+      return;
+    }
+    if (g.reset && tool === "select") {
+      focusReset.current = true;
+      edit(bounds(b));
+      return;
+    }
+    if (g.address && tool === "select") {
+      select(s);
+      setInline(b);
+      return;
+    }
     const key = JSON.stringify(s);
     if (last.current.key === key && Date.now() - last.current.time < 380)
       edit(s);
@@ -633,7 +999,7 @@ function App() {
         onDragStart={(e) => e.dataTransfer.setData("application/ladder", t)}
         onClick={() => {
           if (modal) open("");
-          place(t);
+          place(t, sel, modal === "选择指令");
         }}
       >
         <svg width="50" height="32" viewBox="-25 -17 50 34">
@@ -662,19 +1028,83 @@ function App() {
   function close() {
     open("");
   }
-  function savePart() {
+  function savePart(advance = true) {
     if (!sel) return;
-    const address = draft.addr.trim();
+    const address =
+      draft.type === "BLOCK"
+        ? draft.addr.trim()
+        : draft.addr.trim().toUpperCase();
+    remember(draft.type, address);
+    const focus = advance ? nextCell(sel) : sel;
+    const autoLabel =
+      current?.addr !== address &&
+      draft.label === symbols.get(current?.addr || "") &&
+      symbols.get(address);
+
     change(
       (q) =>
         (q.nets[sel.i].rows[sel.r][sel.c] = {
           ...draft,
           addr: address,
-          label: draft.label || symbols.get(address) || "",
+          label: outputBlock(draft.type)
+            ? draft.label
+            : autoLabel || draft.label || symbols.get(address) || "",
         }),
-      sel,
+      focus,
+    );
+    reveal(focus);
+  }
+  function commitInline(value: string) {
+    if (!inline) return;
+    const { i, r, c } = inline;
+    setInline(undefined);
+    const cell = p.nets[i].rows[r][c];
+    const addr =
+      cell?.type === "BLOCK" ? value.trim() : value.trim().toUpperCase();
+    if (!cell || addr === cell.addr) return;
+    remember(cell.type, addr);
+    change(
+      (q) =>
+        (q.nets[i].rows[r][c] = {
+          ...cell,
+          addr,
+          label: outputBlock(cell.type)
+            ? cell.label
+            : symbols.get(addr) || cell.label,
+        }),
+      bounds(inline),
     );
   }
+  const cellWidth = Math.max(
+    84,
+    (Math.min(116, (width - (innerWidth <= 1050 ? 112 : 138)) / 8) *
+      prefs.spacing) /
+      100,
+  );
+  const paperWidth = Math.max(
+    width,
+    ...p.nets.map(
+      (a) => a.rows[0].length * cellWidth + (innerWidth <= 1050 ? 112 : 138),
+    ),
+  );
+  const selectedNet = sel && modal === "编辑选区" ? p.nets[sel.i] : undefined;
+  const single = sel && sel.r === sel.endR && sel.c === sel.endC;
+  const hasLinks =
+    selectedNet &&
+    sel &&
+    selectedNet.links.some(
+      (xs, y) =>
+        y >= sel.r - 1 &&
+        y <= sel.endR &&
+        xs.some((x) => x >= sel.c && x <= sel.endC + 1),
+    );
+  const removable =
+    selectedNet && sel
+      ? [false, true].flatMap((above) => {
+          const span = branchAt(selectedNet, sel.r, sel.c, above);
+          return span ? [{ above, span }] : [];
+        })
+      : [];
   const focus = sel
     ? "第 " + (sel.r + 1) + " 行，第 " + (sel.c + 1) + " 列"
     : "";
@@ -687,7 +1117,19 @@ function App() {
     tool;
   return (
     <>
-      <div className={"app " + (full ? "full" : "")}>
+      {ghost && (
+        <div className="ghost" style={{ left: ghost.x, top: ghost.y }}>
+          <svg width="56" height="36" viewBox="-25 -17 50 34">
+            <Glyph type={ghost.type} small />
+          </svg>
+          {names[ghost.type] || ghost.type}
+        </div>
+      )}
+      <div
+        className={
+          "app " + (full ? "full" : "") + (prefs.right ? " rightSide" : "")
+        }
+      >
         <div className="top">
           <img src="./icon.svg" width="36" />
           <strong>LadderPad</strong>
@@ -716,11 +1158,19 @@ function App() {
             <HelpCircle />
           </IconButton>
           <i />
-          <button aria-label="导出" className="border" onClick={() => open("导出工程")}>
+          <button
+            aria-label="导出"
+            className="border"
+            onClick={() => open("导出工程")}
+          >
             <Download />
             <span>导出</span>
           </button>
-          <button aria-label="分享" className="primary" onClick={() => open("分享工程")}>
+          <button
+            aria-label="分享"
+            className="primary"
+            onClick={() => open("分享工程")}
+          >
             <Share2 />
             <span>分享</span>
           </button>
@@ -820,11 +1270,11 @@ function App() {
                 <Trash2 />
               </IconButton>
               <IconButton
-                name="选区操作 / 行列"
+                name="编辑选区"
                 disabled={!sel}
                 onClick={() => open("编辑选区")}
               >
-                <Settings2 />
+                <SquarePen />
               </IconButton>
               <div className="grow" />
               <IconButton
@@ -833,6 +1283,15 @@ function App() {
                 onClick={() => setGrid(!grid)}
               >
                 <Grid2x2 />
+              </IconButton>
+              <IconButton name="显示设置" onClick={() => open("显示设置")}>
+                <SlidersHorizontal />
+              </IconButton>
+              <IconButton name="适应整个工程" onClick={fit}>
+                <ZoomOut />
+              </IconButton>
+              <IconButton name="浏览器全屏" onClick={fullscreen}>
+                <Expand />
               </IconButton>
               <IconButton name="专注模式" onClick={() => setFull(!full)}>
                 {full ? <Minimize /> : <Maximize />}
@@ -846,6 +1305,10 @@ function App() {
               onPointerUp={up}
               onPointerCancel={up}
               onContextMenu={(e) => {
+                if (points.size && touch) {
+                  e.preventDefault();
+                  return;
+                }
                 const pos = locate(e.clientX, e.clientY);
                 if (pos) {
                   e.preventDefault();
@@ -861,7 +1324,11 @@ function App() {
                   open("编辑选区");
                 }
               }}
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                const pos = locate(e.clientX, e.clientY);
+                if (pos) select(bounds(pos));
+              }}
               onDrop={(e) => {
                 e.preventDefault();
                 const t = e.dataTransfer.getData("application/ladder"),
@@ -874,13 +1341,8 @@ function App() {
               <div
                 className="paper"
                 style={{
-                  width:
-                    (Math.max(
-                      width,
-                      ...p.nets.map((a) => a.rows[0].length * 80 + 80),
-                    ) *
-                      zoom) /
-                    100,
+                  width: paperWidth,
+                  zoom: zoom / 100,
                 }}
               >
                 {p.nets.map((a, i) => (
@@ -917,14 +1379,20 @@ function App() {
                     </header>
                     {!fold.includes(i) && (
                       <>
-                        {a.note && <div className="note">{a.note}</div>}
+                        {prefs.note && a.note && (
+                          <div className="note">{a.note}</div>
+                        )}
                         <Diagram
                           n={a}
                           i={i}
                           selection={sel}
                           grid={grid}
+                          cellWidth={cellWidth}
+                          options={prefs}
+                          inline={inline}
+                          onCommit={commitInline}
                           width={Math.max(
-                            width - (width < 700 ? 30 : 58),
+                            paperWidth - (innerWidth <= 1050 ? 32 : 58),
                             a.rows[0].length * 80 + 80,
                           )}
                         />
@@ -938,6 +1406,27 @@ function App() {
                 </button>
               </div>
             </div>
+            {touch && sel && !inline && !modal && (
+              <div className="quick">
+                <button onClick={() => edit(sel)}>
+                  <Pencil />
+                  编辑
+                </button>
+                <button onClick={() => place("branch")}>并联</button>
+                <button
+                  onClick={duplicate}
+                  disabled={!current || !occupied(current)}
+                >
+                  复制
+                </button>
+                <button onClick={() => place("erase")}>
+                  <Trash2 />
+                </button>
+                <button onClick={() => open("编辑选区")}>
+                  <Ellipsis />
+                </button>
+              </div>
+            )}
             <footer>
               <span className="status">
                 <em />
@@ -966,17 +1455,7 @@ function App() {
               <i />
               <IconButton
                 name="适应宽度"
-                onClick={() =>
-                  scale(
-                    Math.floor(
-                      (100 * width) /
-                        Math.max(
-                          width,
-                          ...p.nets.map((a) => a.rows[0].length * 80 + 80),
-                        ),
-                    ),
-                  )
-                }
+                onClick={() => scale(Math.floor((100 * width) / paperWidth))}
               >
                 <Scan />
               </IconButton>
@@ -1001,21 +1480,87 @@ function App() {
         }}
       />
       <dialog
+        className={modal === "编辑选区" ? "selectionDialog" : undefined}
+        aria-label={modal}
         ref={dialog}
         onCancel={close}
-        onClick={(e) => {
+        onPointerDown={(e) => {
           if (e.target === e.currentTarget) close();
         }}
       >
         <article>
           <div className="dialogHead">
             {modal}
+            {modal === "编辑选区" && sel && (
+              <small>
+                Network {sel.i + 1} · 第 {sel.r + 1}
+                {sel.r !== sel.endR ? "–" + (sel.endR + 1) : ""} 行 · 第{" "}
+                {sel.c + 1}
+                {sel.c !== sel.endC ? "–" + (sel.endC + 1) : ""} 列
+              </small>
+            )}
             <div className="grow" />
-            <button onClick={close}>
+            <button aria-label="关闭" onClick={close}>
               <X />
             </button>
           </div>
           <div className="body" key={modal}>
+            {modal === "显示设置" && (
+              <div className="preferences">
+                {(
+                  [
+                    ["address", "显示地址"],
+                    ["label", "显示符号名称"],
+                    ["note", "显示注释"],
+                    ["dark", "深色模式"],
+                    ["right", "指令库靠右"],
+                    ["quick", "快速绘制（跳过属性弹窗）"],
+                    ["align", "新插入的线圈与定时、计数块靠右"],
+                    ["rail", "显示右母线"],
+                    ["increment", "同类元件地址自动递增"],
+                    ["keys", "启用 F4–F8 绘图快捷键"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k}>
+                    {label}
+                    <input
+                      type="checkbox"
+                      checked={prefs[k]}
+                      onChange={(e) =>
+                        setPrefs({ ...prefs, [k]: e.target.checked })
+                      }
+                    />
+                  </label>
+                ))}
+                {(
+                  [
+                    ["gridSize", "网格大小", 12, 36],
+                    ["spacing", "元件间距 (%)", 80, 160],
+                    ["font", "地址字号", 12, 20],
+                  ] as const
+                ).map(([k, label, min, max]) => (
+                  <label key={k}>
+                    {label} · {prefs[k]}
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={prefs[k]}
+                      onChange={(e) =>
+                        setPrefs({ ...prefs, [k]: +e.target.value })
+                      }
+                    />
+                  </label>
+                ))}
+                <p>
+                  F4–F8
+                  依次对应常开、常闭、线圈、水平线和竖线。启用后会占用浏览器的部分功能键。
+                </p>
+                <button className="primary" onClick={close}>
+                  完成
+                </button>
+              </div>
+            )}
             {modal === "我的工程" && (
               <>
                 <div className="actions">
@@ -1110,7 +1655,7 @@ function App() {
                 <button
                   className="item"
                   key={i}
-                  onClick={() => switchTo(uid(), example(i))}
+                  onClick={() => switchTo(uid(), example(i, prefs.align))}
                 >
                   <BookOpen />
                   {title}
@@ -1199,7 +1744,8 @@ function App() {
                       change((q) =>
                         q.nets.forEach((net) =>
                           net.rows.flat().forEach((cell) => {
-                            if (cell?.addr === a) cell.label = label;
+                            if (cell?.addr === a && !outputBlock(cell.type))
+                              cell.label = label;
                           }),
                         ),
                       );
@@ -1214,54 +1760,163 @@ function App() {
                 ))}
               </>
             )}
-            {modal === "编辑选区" && sel && (
-              <div className="actions">
-                <button onClick={() => edit(sel)}>
-                  <Pencil />
-                  编辑元件
-                </button>
-                <button onClick={() => open("选择指令")}>替换指令</button>
-                <button onClick={() => copy()}>
-                  <Copy />
-                  复制
-                </button>
-                <button onClick={() => copy(true)}>
-                  <Scissors />
-                  剪切
-                </button>
-                <button disabled={!clip} onClick={paste}>
-                  <Clipboard />
-                  粘贴
-                </button>
-                <button onClick={() => place("erase")}>
-                  <Trash2 />
-                  删除
-                </button>
-                <button onClick={() => place("branch")}>添加并联</button>
-                <button
-                  onClick={() =>
-                    change((q) => {
-                      const a = q.nets[sel.i];
-                      a.links = a.links.map((xs, y) =>
-                        y >= sel.r - 1 && y <= sel.endR
-                          ? xs.filter((x) => x < sel.c || x > sel.endC + 1)
-                          : xs,
-                      );
-                    }, sel)
-                  }
-                >
-                  移除选区竖线
-                </button>
-                {["行", "列"].map((axis) => (
-                  <button key={axis} onClick={() => resize(axis)}>
-                    插入{axis}
+            {selectedNet && sel && (
+              <div className="selectionTools">
+                <h3>
+                  添加并联 <small>蓝色表示新增支路</small>
+                </h3>
+                <div className="branchChoices">
+                  <button onClick={() => place("above")}>
+                    <BranchPreview above />
+                    向上并联
                   </button>
-                ))}
-                {["行", "列"].map((axis) => (
-                  <button key={axis} onClick={() => resize(axis, true)}>
-                    删除{axis}
+                  <button onClick={() => place("branch")}>
+                    <BranchPreview />
+                    向下并联
                   </button>
-                ))}
+                  <button
+                    title="在输出位置下方创建支路，再放置线圈"
+                    onClick={() =>
+                      place(
+                        "branch",
+                        bounds({
+                          ...sel,
+                          c: outputColumn(
+                            selectedNet,
+                            sel.r,
+                            sel.c,
+                            prefs.align,
+                          ),
+                        }),
+                      )
+                    }
+                  >
+                    <BranchPreview output />
+                    并联输出
+                  </button>
+                </div>
+                <h3>元件与选区</h3>
+                <div className="elementChoices">
+                  <button onClick={() => edit(sel)} disabled={!single}>
+                    <Pencil />
+                    {occupied(current ?? null) ? "编辑元件" : "插入元件"}
+                  </button>
+                  <button onClick={() => open("选择指令")}>
+                    <Replace />
+                    替换指令
+                  </button>
+                  <button
+                    onClick={duplicate}
+                    disabled={!single || !occupied(current ?? null)}
+                  >
+                    <CopyPlus />
+                    快速复制
+                  </button>
+                </div>
+                <div className="selectionRow">
+                  <button onClick={() => copy()}>
+                    <Copy />
+                    复制
+                  </button>
+                  <button onClick={() => copy(true)}>
+                    <Scissors />
+                    剪切
+                  </button>
+                  <button disabled={!clip} onClick={paste}>
+                    <Clipboard />
+                    粘贴
+                  </button>
+                  <button className="danger" onClick={() => place("erase")}>
+                    <Trash2 />
+                    删除
+                  </button>
+                </div>
+                <h3>行与列</h3>
+                <div className="selectionRow">
+                  <button
+                    onClick={() => resize("行")}
+                    disabled={selectedNet.rows.length >= 60}
+                  >
+                    <Rows3 />
+                    下方插行
+                  </button>
+                  <button
+                    onClick={() => resize("列")}
+                    disabled={selectedNet.rows[0].length >= 40}
+                  >
+                    <Columns3 />
+                    左侧插列
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => resize("行", true)}
+                    disabled={selectedNet.rows.length <= 1}
+                  >
+                    <Minus />
+                    删除行
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => resize("列", true)}
+                    disabled={selectedNet.rows[0].length <= 2}
+                  >
+                    <Minus />
+                    删除列
+                  </button>
+                </div>
+                {(hasLinks || removable.length > 0) && (
+                  <>
+                    <h3>移除接线</h3>
+                    <div className="removeChoices">
+                      {removable.map(({ above, span }) => {
+                        return (
+                          <button
+                            className="danger"
+                            key={String(above)}
+                            onClick={() =>
+                              change((q) =>
+                                removeBranch(
+                                  q.nets[sel.i],
+                                  sel.r,
+                                  sel.c,
+                                  above,
+                                ),
+                              )
+                            }
+                          >
+                            <BranchPreview above={above} remove />
+                            <span>
+                              删除{above ? "上" : "下"}支路
+                              <small>
+                                第 {sel.r + 1} 行 · {span.end - span.start} 格
+                              </small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {hasLinks && (
+                        <button
+                          className="danger"
+                          onClick={() =>
+                            change((q) => {
+                              const a = q.nets[sel.i];
+                              a.links = a.links.map((xs, y) =>
+                                y >= sel.r - 1 && y <= sel.endR
+                                  ? xs.filter(
+                                      (x) => x < sel.c || x > sel.endC + 1,
+                                    )
+                                  : xs,
+                              );
+                            }, sel)
+                          }
+                        >
+                          <Unplug />
+                          移除选区竖线
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             )}
             {modal === "网络操作" && n && (
@@ -1373,11 +2028,44 @@ function App() {
                     onFocus={(e) => e.target.select()}
                     value={draft.addr}
                     onChange={(e) =>
-                      setDraft({ ...draft, addr: e.target.value })
+                      setDraft({
+                        ...draft,
+                        addr:
+                          draft.type === "BLOCK"
+                            ? e.target.value
+                            : e.target.value.toUpperCase(),
+                      })
                     }
                     placeholder="例如 I0.0、Q0.0、T37"
                   />
                 </label>
+                <div className="recent">
+                  {recent.map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          addr: a,
+                          label: outputBlock(draft.type)
+                            ? draft.label
+                            : symbols.get(a) || "",
+                        })
+                      }
+                    >
+                      {a}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({ ...draft, addr: increment(draft.addr) })
+                    }
+                  >
+                    递增
+                  </button>
+                </div>
                 <datalist id="known">
                   {Array.from(symbols.keys()).map((a) => (
                     <option key={a}>{a}</option>
@@ -1419,10 +2107,31 @@ function App() {
                       </button>
                     ))}
                 </div>
+                {draft.type === "CTU" && (
+                  <label>
+                    复位输入 R
+                    <input
+                      name="reset"
+                      value={draft.reset || ""}
+                      placeholder="例如 I0.1"
+                      maxLength={16}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          reset: e.target.value.toUpperCase(),
+                        })
+                      }
+                    />
+                  </label>
+                )}
                 <label>
-                  {groups["位逻辑"].includes(draft.type)
-                    ? "符号名称"
-                    : "参数 / 输入与输出"}
+                  {draft.type === "CTU"
+                    ? "预置值 PV"
+                    : groups["定时器"].includes(draft.type)
+                      ? "预置时间 PT"
+                      : groups["位逻辑"].includes(draft.type)
+                        ? "符号名称"
+                        : "参数 / 输入与输出"}
                   <input
                     value={draft.label}
                     maxLength={60}
@@ -1446,7 +2155,10 @@ function App() {
                   <button type="button" onClick={close}>
                     关闭
                   </button>
-                  <button className="primary">确定</button>
+                  <button type="button" onClick={() => savePart(false)}>
+                    留在本格
+                  </button>
+                  <button className="primary">保存并下一格</button>
                 </div>
               </form>
             )}
@@ -1462,12 +2174,22 @@ function App() {
                   或点选择箭头退出。双击修改，右键或长按管理行列。
                 </p>
                 <p>
-                  选中一个或多个格子，点并联图标即可在下方添加支路。也可在同一行的两个接线点之间拖动。竖线工具切换右侧连接，删除元件恢复导线，再删除可断线。
+                  选中一个或多个格子，点并联图标即可在下方添加支路。也可在同一行的两个接线点之间拖动。竖线工具切换右侧连接，删除中间元件恢复导线，删除末端元件清理尾线。
                 </p>
                 <p>
-                  单指平移，双指缩放。鼠标可拖动元件到导线上。拖动空格或使用框选工具选择多个格子。功能块的参数写在下方，供绘图标注。
+                  单指平移，双指缩放。拖动空格或使用框选工具选择多个格子。默认按选中位置紧凑绘制，显示设置可开启靠右及右母线。
+                </p>
+                <p>
+                  单击地址直接输入，双击元件编辑属性。已有元件前插入会腾出位置，选区菜单可以替换。拖动支路竖线中段可调整端点。长按后拖动可移动元件，长按松开进入菜单。
                 </p>
                 <h4>键盘操作</h4>
+                <p>
+                  Tab / Shift + Tab 前后移动 · 空格拖动平移
+                  <br />
+                  Ctrl / ⌘ + 滚轮缩放 · D 配合 Ctrl / ⌘ 复制元件
+                  <br />
+                  Ctrl / ⌘ + Enter 新建网络 · 显示设置中可开启 F4–F8
+                </p>
                 <p>
                   方向键移动 · Shift + 方向键扩选 · Enter 编辑
                   <br />
@@ -1487,7 +2209,7 @@ function App() {
       </dialog>
       {message && <div className="toast">{message}</div>}
       <div className="print">
-        <Sheet p={p} />
+        <Sheet p={p} rail={prefs.rail} />
       </div>
     </>
   );

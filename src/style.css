@@ -571,3 +571,249 @@ textarea {
     max-height: 95vh;
   }
 }
+
+main {
+  position: relative;
+}
+.rightSide .layout {
+  flex-direction: row-reverse;
+}
+.rightSide aside {
+  border-left: 1px solid #dfe5ed;
+}
+@media (max-width: 900px) {
+  .rightSide aside {
+    inset: 0 0 0 auto;
+  }
+}
+@media (max-width: 1120px) {
+  nav button {
+    min-width: 34px;
+  }
+  nav {
+    gap: 0;
+    padding: 0 6px;
+  }
+  nav i {
+    margin: 0 3px;
+  }
+}
+.addrHit {
+  cursor: text;
+}
+.linkHit {
+  cursor: ew-resize;
+}
+.addrHit:hover,
+.linkHit:hover {
+  fill: #2672eb22;
+}
+.inlineAddr {
+  width: 100%;
+  text-transform: none;
+  text-align: center;
+  border: 2px solid #2563eb;
+  border-radius: 6px;
+  background: white;
+  font-size: 16px;
+  height: 34px;
+  padding: 0;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ghost,
+.quick {
+  background: white;
+  border: 1px solid #d0dded;
+  box-shadow: 0 6px 22px #10264c26;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  z-index: 2;
+}
+.ghost {
+  position: fixed;
+  pointer-events: none;
+  opacity: 0.85;
+  color: #2261d4;
+  transform: translate(-50%, -120%);
+  font-size: 12px;
+  flex-direction: column;
+  min-width: 82px;
+}
+.quick {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 100%;
+}
+.quick button {
+  min-height: 42px;
+}
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 5px 0;
+}
+.recent button {
+  font-size: 13px;
+  background: #eef4ff;
+  color: #235abe;
+  min-height: 33px;
+}
+.preferences label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+  border-bottom: 1px solid #e2eaf3;
+  margin: 0;
+  padding: 6px 0;
+}
+.preferences input {
+  width: 45%;
+  accent-color: #2563eb;
+}
+.preferences input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+}
+@media screen {
+  .night body,
+  .night .app,
+  .night dialog {
+    background: #fff;
+  }
+  .night .app,
+  .night dialog,
+  .night .ghost {
+    filter: invert(0.91) hue-rotate(180deg);
+  }
+  .night body {
+    background: #171717;
+  }
+}
+
+.selectionDialog {
+  width: min(548px, 94vw);
+  max-height: 92dvh;
+}
+.selectionDialog .dialogHead small {
+  margin-left: 14px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64758e;
+}
+.selectionDialog .body {
+  padding: 0 22px 22px;
+}
+.selectionTools h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  margin: 18px 0 10px;
+}
+.selectionTools h3 small {
+  color: #2865cb;
+  font-weight: 400;
+  font-size: 12px;
+}
+.selectionTools > div {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.selectionTools .selectionRow {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 8px;
+}
+.selectionTools button {
+  min-height: 44px;
+  padding: 5px;
+  border: 1px solid #dee5ef;
+  font-size: 14px;
+}
+.selectionTools button:hover:enabled,
+.selectionTools button:focus-visible {
+  border-color: #80aeff;
+  background: #eff6ff;
+}
+.selectionTools button svg.lucide {
+  width: 17px;
+  height: 17px;
+}
+.branchChoices button {
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 4px;
+  font-weight: 550;
+  color: #253750;
+  background: #f7faff;
+  border-color: #dbe7fa;
+}
+.branchPreview {
+  width: min(90%, 120px);
+  display: block;
+}
+.selectionTools .danger {
+  color: #bc4341;
+}
+.selectionTools .danger:hover:enabled {
+  color: #a32b29;
+  background: #fff4f3;
+  border-color: #f4aaa5;
+}
+.selectionTools .removeChoices {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.removeChoices .branchPreview {
+  width: 62px;
+  color: #57687d;
+}
+.removeChoices small {
+  display: block;
+  margin-top: 3px;
+  color: #6c7a8e;
+}
+@media (max-width: 530px) {
+  .selectionDialog .body {
+    padding: 0 12px 16px;
+  }
+  .selectionDialog .dialogHead {
+    padding-left: 14px;
+  }
+  .selectionDialog .dialogHead small {
+    font-size: 11px;
+    margin-left: 8px;
+  }
+  .selectionTools > div {
+    gap: 5px;
+  }
+  .selectionTools button {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .elementChoices button,
+  .selectionRow button {
+    flex-direction: column;
+    padding-block: 7px;
+  }
+  .selectionTools .removeChoices {
+    grid-template-columns: 1fr;
+  }
+}
+
+.resetHit {
+  cursor: pointer;
+}
+.resetHit:hover {
+  fill: #397af71a;
+}

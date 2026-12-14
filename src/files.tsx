@@ -1,5 +1,6 @@
 import { Diagram, height, ink } from "./Diagram";
 import type { Project } from "./model";
+import { defaults } from "./editing";
 import LZ from "lz-string";
 export function shareLink(p: Project) {
   return (
@@ -17,13 +18,28 @@ export function download(blob: Blob, name: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-export function Sheet({ p }: { p: Project }) {
+export function Sheet({ p, rail }: { p: Project; rail: boolean }) {
+  // Crop unused editing cells without changing saved coordinates.
+  const nets = p.nets.map((n) => {
+    let end = rail ? n.rows[0].length : 1;
+    for (const row of n.rows)
+      row.forEach((cell, c) => {
+        if (cell) end = Math.max(end, c + 1);
+      });
+    for (const xs of n.links) end = Math.max(end, ...xs);
+    return { ...n, rows: n.rows.map((row) => row.slice(0, end)) };
+  });
   const width = Math.max(
-    1080,
-    ...p.nets.map((n) => n.rows[0].length * 120 + 80),
+    480,
+    ...nets.map((n) => n.rows[0].length * 120 + 80),
+    ...nets.flatMap((n) => [
+      n.title.length * 18 + 220,
+      n.note.length * 14 + 80,
+    ]),
+    p.name.length * 25 + 80,
   );
   let y = 66;
-  const body = p.nets.map((n, i) => {
+  const body = nets.map((n, i) => {
     const top = y;
     y += height(n) + 78;
     return (
@@ -35,7 +51,15 @@ export function Sheet({ p }: { p: Project }) {
           {n.note}
         </text>
         <svg y="54" height={height(n)} width={width}>
-          <Diagram n={n} i={i} width={width} editing={false} grid={false} />
+          <Diagram
+            n={n}
+            i={i}
+            width={width}
+            cellWidth={120}
+            options={{ ...defaults, rail }}
+            editing={false}
+            grid={false}
+          />
         </svg>
       </g>
     );

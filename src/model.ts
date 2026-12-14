@@ -23,7 +23,13 @@ export const names: Record<string, string> = {
   branch: "并联分支",
 };
 export const kinds = Object.values(groups).flat();
-export type Part = { type: string; addr: string; label: string; note: string };
+export type Part = {
+  reset?: string;
+  type: string;
+  addr: string;
+  label: string;
+  note: string;
+};
 export type Cell = Part | null;
 export type Network = {
   title: string;
@@ -47,7 +53,7 @@ export function network(title = "", cols = 8): Network {
   return {
     title,
     note: "",
-    rows: [Array.from({ length: cols }, () => part("wire"))],
+    rows: [Array(cols).fill(null)],
     links: [[]],
   };
 }
@@ -71,7 +77,7 @@ export const examples = [
   "顺序控制",
   "星三角启动示意",
 ];
-export function example(i: number): Project {
+export function example(i: number, align = false): Project {
   const nets: Network[] = [];
   function rung(title: string, inputs: string[], out: string, hold = false) {
     const n = network(title);
@@ -80,7 +86,9 @@ export function example(i: number): Project {
       return part(type, a, l);
     };
     inputs.forEach((input, c) => (n.rows[0][c] = parse(input)));
-    n.rows[0][7] = parse(out);
+    const target = align ? n.rows[0].length - 1 : inputs.length;
+    for (let j = inputs.length; j < target; j++) n.rows[0][j] = part("wire");
+    n.rows[0][target] = parse(out);
     if (hold) {
       addBranch(n, 0, 0, 1);
       n.rows[1][0] = part("NO", parse(out).addr, "自锁触点");
@@ -124,7 +132,8 @@ export function example(i: number): Project {
       rung("周期信号", ["NO SM0.5 时钟位"], "OUT Q0.0 指示灯");
       break;
     case 7:
-      rung("计数", ["NO I0.0 脉冲"], "CTU C0 PV=10");
+      const count = rung("计数", ["NO I0.0 脉冲"], "CTU C0 PV=10");
+      count.rows[0].find((cell) => cell?.type === "CTU")!.reset = "I0.1";
       rung("到达预设值", ["NO C0"], "OUT Q0.0 指示灯");
       break;
     case 8:
@@ -169,7 +178,8 @@ export function validate(p: Project) {
               (c) =>
                 c === null ||
                 ([...kinds, "wire"].includes(c.type) &&
-                  [c.addr, c.label, c.note].every(str)),
+                  [c.addr, c.label, c.note].every(str) &&
+                  (c.reset === undefined || str(c.reset))),
             ) &&
             Array.isArray(n.links[r]) &&
             n.links[r].every(
