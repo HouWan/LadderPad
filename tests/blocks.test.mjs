@@ -82,3 +82,55 @@ test("invalid documents cannot introduce a malformed block", () => {
   assert.throws(() => validate(p));
   assert.throws(() => validate({ name: "x", nets: [] }));
 });
+
+test("terminal coils follow the rail setting in the editor and exported sheet", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { Diagram } = await server.ssrLoadModule("/src/Diagram.tsx");
+  const { Sheet } = await server.ssrLoadModule("/src/files.tsx");
+  const { defaults } = await server.ssrLoadModule("/src/editing.ts");
+  const project = example(-1);
+  const n = project.nets[0];
+  const draw = (rail) =>
+    renderToStaticMarkup(
+      createElement(Diagram, {
+        n,
+        i: 0,
+        width: 1040,
+        options: { ...defaults, rail },
+      }),
+    );
+  n.rows[0][0] = part("NO");
+  for (const [r, type] of ["OUT", "S", "R"].entries()) {
+    if (r) branch(n, r - 1, 1, 2);
+    n.rows[r][1] = part(type);
+  }
+  const original = structuredClone(project);
+  for (const rail of [false, true]) {
+    const sheet = renderToStaticMarkup(
+      createElement(Sheet, { p: project, rail }),
+    );
+    for (const svg of [draw(rail), sheet]) {
+      const tail = rail ? "M14 0H780" : "";
+      assert.equal(svg.split('d="M-60 0H-14' + tail + '"').length - 1, 3);
+      assert.ok(svg.includes("M9 0H60"));
+    }
+  }
+  assert.deepEqual(project, original);
+  n.rows[1][2] = part("wire");
+  assert.equal(draw(false).split("M14 0H60").length - 1, 3);
+  for (const align of [false, true]) {
+    for (const i of examples.keys()) {
+      const p = example(i, align);
+      const off = renderToStaticMarkup(
+        createElement(Sheet, { p, rail: false }),
+      );
+      const on = renderToStaticMarkup(createElement(Sheet, { p, rail: true }));
+      const count = p.nets
+        .flatMap((net) => net.rows.flat())
+        .filter((cell) => cell?.type === "OUT").length;
+      assert.equal(off.split("M14 0H").length - 1, 0);
+      assert.equal(on.split("M14 0H").length - 1, count);
+    }
+  }
+});

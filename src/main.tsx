@@ -127,10 +127,12 @@ function locate(x: number, y: number, node = false) {
 function BranchPreview({
   above = false,
   output = false,
+  rail = false,
   remove = false,
 }: {
   above?: boolean;
   output?: boolean;
+  rail?: boolean;
   remove?: boolean;
 }) {
   const base = above ? 44 : 14;
@@ -150,7 +152,7 @@ function BranchPreview({
       <path
         d={
           output
-            ? "M5 14H62M80 14H114M114 4V54"
+            ? "M5 14H62" + (rail ? "M80 14H114M114 4V54" : "")
             : `M5 ${base}H56M68 ${base}H119`
         }
       />
@@ -167,7 +169,7 @@ function BranchPreview({
         <path
           d={
             output
-              ? "M26 14V44H62M80 44H114"
+              ? "M26 14V44H62" + (rail ? "M80 44H114" : "")
               : `M23 ${base}V${target}H50 M74 ${target}H101V${base}`
           }
         />
@@ -1919,7 +1921,7 @@ function App() {
                       )
                     }
                   >
-                    <BranchPreview output />
+                    <BranchPreview output rail={prefs.rail} />
                     并联输出
                   </button>
                 </div>

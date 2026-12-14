@@ -1,6 +1,6 @@
 import { BlockShape, pitch } from "./Block";
 import { defaults, coil, type Settings } from "./editing";
-import { type Network, type Part } from "./model";
+import { blockAt, type Network, type Part } from "./model";
 export const ink = "#253750",
   blue = "#2160d9";
 export function Glyph({
@@ -10,9 +10,9 @@ export function Glyph({
   type: string;
   small?: boolean;
 }) {
-  const coil = ["OUT", "S", "R"].includes(t);
+  const isCoil = coil(t);
   const contact = ["NO", "NC", "P", "N"].includes(t);
-  const gap = coil ? 14 : contact ? 9 : small ? 21 : 36;
+  const gap = isCoil ? 14 : contact ? 9 : small ? 21 : 36;
   return (
     <g
       stroke="currentColor"
@@ -29,7 +29,7 @@ export function Glyph({
       ) : (
         <>
           {small && <path d={`M-23 0H${-gap} M${gap} 0H23`} />}
-          {coil ? (
+          {isCoil ? (
             <path d="M-8 -14 Q-20 0 -8 14 M8 -14 Q20 0 8 14" />
           ) : contact ? (
             <path d="M-9 -14V14 M9 -14V14" />
@@ -69,16 +69,41 @@ export function bounds(a: Pos, b: Pos = a): Range {
   };
 }
 export const height = (n: Network) => pitch * n.rows.length + 30;
+// Parallel outputs share a closing edge in the model. Hide it only when
+// the whole vertical run ends at coils and has no outgoing connections.
+function visibleLinks(n: Network) {
+  const links = n.links.map((xs) => new Set(xs));
+  for (const [r, xs] of n.links.entries()) {
+    for (const x of xs) {
+      if (x === 0 || n.links[r - 1]?.includes(x)) continue;
+      let end = r;
+      while (n.links[end]?.includes(x)) end++;
+      const outputs = n.rows
+        .slice(r, end + 1)
+        .every(
+          (row, j) =>
+            coil(row[x - 1]?.type ?? "") && !row[x] && !blockAt(n, r + j, x),
+        );
+      if (outputs) {
+        for (let y = r; y < end; y++) links[y].delete(x);
+      }
+    }
+  }
+  return links;
+}
+
 function Element({
   p,
   w,
   options: o,
+  right,
 }: {
   p: Part;
   w: number;
   options: Settings;
+  right: number | null;
 }) {
-  const gap = ["OUT", "S", "R"].includes(p.type)
+  const gap = coil(p.type)
     ? 14
     : ["NO", "NC", "P", "N"].includes(p.type)
       ? 9
@@ -88,7 +113,10 @@ function Element({
   return (
     <g>
       <path
-        d={`M${-w / 2} 0H${-gap}M${gap} 0H${w / 2}`}
+        d={
+          `M${-w / 2} 0H${-gap}` + (right === null ? "" : `M${gap} 0H${right}`)
+        }
+        pointerEvents="none"
         stroke={ink}
         strokeWidth="2.2"
       />
@@ -159,6 +187,25 @@ export function Diagram({
   const h = height(n),
     cols = n.rows[0].length,
     w = cellWidth ?? (width - 80) / cols;
+  const links = visibleLinks(n);
+  function rightEnd(r: number, c: number, type: string) {
+    if (
+      !coil(type) ||
+      n.rows[r][c + 1] ||
+      blockAt(n, r, c + 1) ||
+      links[r].has(c + 1) ||
+      links[r - 1]?.has(c + 1)
+    )
+      return w / 2;
+    if (
+      !options.rail ||
+      n.rows[r].slice(c + 1).some((cell, j) => cell || blockAt(n, r, c + 1 + j))
+    )
+      return null;
+    // Do not bridge an isolated junction further down the row.
+    if ([...links[r], ...(links[r - 1] ?? [])].some((x) => x > c)) return null;
+    return (cols - c - 0.5) * w;
+  }
   const offsets = [0];
   for (let r = 1; r <= n.rows.length; r++) offsets.push(r * pitch);
   return (
@@ -220,22 +267,13 @@ export function Diagram({
                       strokeWidth="2.2"
                     />
                   ) : p.lanes ? null : (
-                    <Element p={p} w={w} options={options} />
-                  ))}
-                {options.rail &&
-                  p &&
-                  coil(p.type) &&
-                  c < cols - 1 &&
-                  row.slice(c + 1).every((x) => !x) &&
-                  !n.links[r].some((x) => x > c) &&
-                  !n.links[r - 1]?.some((x) => x > c) && (
-                    <path
-                      d={`M${w / 2} 0H${(cols - c - 0.5) * w}`}
-                      stroke={ink}
-                      strokeWidth="2.2"
-                      pointerEvents="none"
+                    <Element
+                      p={p}
+                      w={w}
+                      options={options}
+                      right={rightEnd(r, c, p.type)}
                     />
-                  )}
+                  ))}
                 {editing && (
                   <rect
                     className="cell"
@@ -286,7 +324,7 @@ export function Diagram({
                   ))}
               </g>
             ))}
-            {n.links[r].map((x) => (
+            {[...links[r]].map((x) => (
               <g
                 key={x}
                 transform={`translate(${w * x},0)`}
@@ -315,8 +353,8 @@ export function Diagram({
           </g>
         ))}
         {editing &&
-          n.links.flatMap((xs, r) =>
-            xs.map((x) => (
+          links.flatMap((xs, r) =>
+            [...xs].map((x) => (
               <rect
                 key={[r, x].join(",")}
                 data-link={[i, r, x].join(",")}
