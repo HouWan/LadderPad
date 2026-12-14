@@ -2,9 +2,24 @@
 
 用于课堂练习和讨论的中文梯形图绘图工具。React、TypeScript、SVG、Vite。所有编辑在浏览器本地完成。
 
+LadderPad 让 PLC 学习者在平板或电脑上画梯形图，给同学看接线思路，也可以把工程副本发给对方继续编辑。界面使用简体中文，保留 Network、TON、CTU 等指令名称。
+
+[项目背景与设计](docs/PROJECT_CONTEXT.md) · [开发路线图](docs/ROADMAP.md) · [开发约定](AGENTS.md)
+
+## 第一次画图
+
+第一次打开可直接查看「电机启停控制」示例。想自己画一个简化的自锁回路，可以按以下步骤操作。
+
+1. 点击顶部工程名，选择「新建工程」，再通过工程菜单重命名。
+2. 在 Network 1 第一格插入常开触点 `I0.0`，第二格插入常闭触点 `I0.1`，末格放输出线圈 `Q0.0`。
+3. 选中第一格，点击工具栏的并联分支图标。在下方支路放入常开触点 `Q0.0`。
+4. 检查两个并联触点是否在停止触点前汇合。导出 PNG 给同学看，或分享 JSON 供对方继续修改。
+
+使用键盘时，方向键移动选区，数字 1、2、3 分别插入常开、常闭和输出线圈，B 添加并联分支，Enter 编辑属性。按 Esc 退出连续放置。
+
 ## 本地启动
 
-使用 Node.js 22.12+ 或 24。
+使用 Node.js 22.12+ 或 24。在仓库根目录执行以下命令，然后打开终端显示的 Local 地址。
 
 ```sh
 npm ci
@@ -15,7 +30,11 @@ npm run dev
 
 ## GitHub Pages
 
-把本目录作为仓库根目录，提交源码和锁文件，在 Settings → Pages → Source 选择 GitHub Actions。推送至 main 或手动运行 Deploy LadderPad。相对路径适配仓库子目录。生产版首次联网打开并完成缓存后可离线使用。更新后关闭所有旧标签页再打开。
+1. 在 GitHub 仓库的 Settings → Pages → Build and deployment 中，将 Source 设为 GitHub Actions。
+2. 将源码和锁文件推送至 `main`，或在 Actions 中手动运行 [Deploy LadderPad](.github/workflows/deploy.yml)。工作流使用 Node.js 22 安装依赖、构建并发布 `dist/`。
+3. 工作流成功后，从 Settings → Pages 打开站点。用平板访问同一网址，确认图标和画布加载正常。
+
+相对路径适配仓库子目录。生产版首次联网打开并完成缓存后可离线使用。更新后关闭所有旧标签页再打开。
 
 本地验证生产版可依次执行 `npm run build` 和 `npm run preview`。
 
