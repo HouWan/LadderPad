@@ -97,11 +97,13 @@ function Element({
   p,
   w,
   options: o,
+  indicator,
   right,
 }: {
   p: Part;
   w: number;
   options: Settings;
+  indicator: boolean;
   right: number | null;
 }) {
   const gap = coil(p.type)
@@ -109,6 +111,7 @@ function Element({
     : ["NO", "NC", "P", "N"].includes(p.type)
       ? 9
       : 36;
+  const addressWidth = w - (indicator ? 36 : 8);
   const caption = o.label ? p.label : "";
   const note = o.note ? p.note : "";
   return (
@@ -128,8 +131,8 @@ function Element({
         fontSize={o.font}
         fontFamily="Menlo,Consolas,monospace"
         fontWeight="600"
-        {...(p.addr.length * o.font * 0.63 > w - 8
-          ? { textLength: w - 8, lengthAdjust: "spacingAndGlyphs" }
+        {...(p.addr.length * o.font * 0.63 > addressWidth
+          ? { textLength: addressWidth, lengthAdjust: "spacingAndGlyphs" }
           : {})}
       >
         {o.address &&
@@ -167,7 +170,8 @@ export function Diagram({
   i,
   width,
   live,
-  toggle,
+  controls,
+  preview,
   matches,
   selection,
   cellWidth,
@@ -180,8 +184,9 @@ export function Diagram({
   n: Network;
   i: number;
   width: number;
-  live?: { lit: Set<Part>; links: Set<string> };
-  toggle?: (a: string) => void;
+  live?: { bits: Map<string, boolean>; lit: Set<Part>; links: Set<string> };
+  controls?: (a: string) => React.DOMAttributes<Element>;
+  preview?: Pos & { mode: string; rows: number };
   matches?: Set<Part>;
   selection?: Range;
   cellWidth?: number;
@@ -267,11 +272,9 @@ export function Diagram({
             {row.map((p, c) => (
               <g
                 className={p && live?.lit.has(p) ? "simLive" : undefined}
-                onClick={
-                  toggle && p && ["NO", "NC"].includes(p.type)
-                    ? () => toggle(canonical(p.addr))
-                    : undefined
-                }
+                {...(controls && p && ["NO", "NC"].includes(p.type)
+                  ? controls(canonical(p.addr))
+                  : {})}
                 key={c}
                 transform={`translate(${w * (c + 0.5)},0)`}
               >
@@ -296,9 +299,27 @@ export function Diagram({
                       p={p}
                       w={w}
                       options={options}
+                      indicator={!!live}
                       right={rightEnd(r, c, p.type)}
                     />
                   ))}
+                {live &&
+                  p &&
+                  p.addr &&
+                  !p.lanes &&
+                  (coil(p.type) || ["NO", "NC"].includes(p.type)) && (
+                    <BitDot
+                      addr={p.addr}
+                      bits={live.bits}
+                      x={
+                        -Math.min(
+                          w / 2 - 9,
+                          p.addr.length * options.font * 0.315 + 10,
+                        )
+                      }
+                      y={-31}
+                    />
+                  )}
                 {editing && (
                   <rect
                     className="cell"
@@ -417,6 +438,14 @@ export function Diagram({
                     label={options.label}
                     note={options.note}
                   />
+                  {live && cell.addr && (
+                    <BitDot
+                      addr={cell.addr}
+                      bits={live.bits}
+                      x={-w / 2 + 12}
+                      y={-43}
+                    />
+                  )}
                 </g>
               ),
           ),
@@ -444,7 +473,50 @@ export function Diagram({
                 ),
             ),
           )}
+        {preview?.i === i && (
+          <rect
+            className={"dropPreview " + preview.mode}
+            pointerEvents="none"
+            x={preview.c * w + 4}
+            y={offsets[preview.r] + 4}
+            width={w - 8}
+            height={
+              pitch * Math.min(preview.rows, n.rows.length - preview.r) - 8
+            }
+            rx={6}
+          />
+        )}
       </g>
     </svg>
+  );
+}
+
+function BitDot({
+  addr,
+  bits,
+  x,
+  y,
+}: {
+  addr: string;
+  bits: Map<string, boolean>;
+  x: number;
+  y: number;
+}) {
+  const on = bits.get(canonical(addr)) ?? false;
+  return (
+    <circle
+      className="bitDot"
+      data-state={on ? "ON" : "OFF"}
+      cx={x}
+      cy={y}
+      r={5}
+      stroke="white"
+      strokeWidth={1.5}
+      fill={on ? "#059669" : "#a7b4c7"}
+    >
+      <title>
+        {addr} · {on ? "ON" : "OFF"}
+      </title>
+    </circle>
   );
 }

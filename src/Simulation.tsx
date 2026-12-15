@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useRef,
+  type DOMAttributes,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Pause, Play, RotateCcw, StepForward } from "lucide-react";
 import { compile, initial, scan, tick, type Program } from "./simulator";
 import { Diagram } from "./Diagram";
@@ -77,15 +83,83 @@ function Running({ project, options, program }: Props & { program: Program }) {
       };
       if (typeof v === "boolean") next.bits.set(addr, v);
       else next.numbers.set(addr, v);
-      return running ? advance(next, 0) : { state: next, error: f.error };
+      return running && !f.error
+        ? advance(next, 0)
+        : { state: next, error: f.error };
     });
   }
-  function toggle(addr: string) {
-    if (
-      program.index.get(addr)?.type === "BOOL" &&
-      editable(program.index.get(addr)!)
-    )
-      change(addr, !state.bits.get(addr));
+  const [momentary, setMomentary] = useState(false);
+  const held = useRef(new Map<string, string>());
+  function release(id: string) {
+    const addr = held.current.get(id);
+    if (!addr) return;
+    held.current.delete(id);
+    if (![...held.current.values()].includes(addr)) change(addr, false);
+  }
+  function releaseAll() {
+    for (const id of held.current.keys()) release(id);
+  }
+  useEffect(() => {
+    function hidden() {
+      if (document.hidden) releaseAll();
+    }
+    window.addEventListener("blur", releaseAll);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", releaseAll);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [running, program]);
+  function controls(
+    addr: string,
+  ): DOMAttributes<Element> & { "data-input"?: string; "data-press"?: string } {
+    const entry = program.index.get(addr);
+    if (!entry || entry.type !== "BOOL" || !editable(entry)) return {};
+    if (!momentary)
+      return {
+        "data-input": addr,
+        onClick: () => change(addr, !state.bits.get(addr)),
+      };
+    function press(id: string) {
+      if (held.current.has(id)) return;
+      const down = [...held.current.values()].includes(addr);
+      held.current.set(id, addr);
+      if (!down) change(addr, true);
+    }
+    return {
+      "data-input": addr,
+      "data-press": addr,
+      onPointerDown: (e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press(String(e.pointerId));
+      },
+      onPointerMove: (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        )
+          release(String(e.pointerId));
+      },
+      onPointerUp: (e) => release(String(e.pointerId)),
+      onLostPointerCapture: (e) => release(String(e.pointerId)),
+      onPointerCancel: (e) => release(String(e.pointerId)),
+      onKeyDown: (e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          if (!e.repeat) press("key" + e.key);
+        }
+      },
+      onKeyUp: (e) => release("key" + e.key),
+      onBlur: () => {
+        release("key ");
+        release("keyEnter");
+      },
+      onContextMenu: (e) => e.preventDefault(),
+    };
   }
   return (
     <div className="sim">
@@ -94,7 +168,10 @@ function Running({ project, options, program }: Props & { program: Program }) {
         <button
           className="primary"
           disabled={!!error}
-          onClick={() => pause(!paused)}
+          onClick={() => {
+            releaseAll();
+            pause(!paused);
+          }}
         >
           {paused ? (
             <>
@@ -110,13 +187,14 @@ function Running({ project, options, program }: Props & { program: Program }) {
         </button>
         <button
           disabled={running || !!error}
-          onClick={() => setFrame(advance(state, tick))}
+          onClick={() => setFrame((f) => advance(f.state, tick))}
         >
           <StepForward />
           单步
         </button>
         <button
           onClick={() => {
+            held.current.clear();
             pause(true);
             resetInputs((k) => k + 1);
             setFrame({ state: initial(), error: "" });
@@ -125,7 +203,12 @@ function Running({ project, options, program }: Props & { program: Program }) {
           <RotateCcw />
           复位
         </button>
-        <small>教学模拟 · 每步 50 ms · 定时器每格 100 ms</small>
+        <div className="scanInfo">
+          <b>
+            扫描 {state.scans} 次 · {(state.ms / 1000).toFixed(2)} s
+          </b>
+          <small>每步 {tick} ms · 定时器每格 100 ms</small>
+        </div>
       </div>
       {error && (
         <div role="alert" className="simError">
@@ -134,14 +217,34 @@ function Running({ project, options, program }: Props & { program: Program }) {
       )}
       <div className="simLayout">
         <div className="simMonitor">
-          <h4>输入 · 点击切换</h4>
+          <h4 className="inputMode">
+            输入{" "}
+            <span role="group" aria-label="输入模式">
+              {["保持", "点动"].map((name, i) => (
+                <button
+                  key={name}
+                  aria-pressed={momentary === !!i}
+                  type="button"
+                  onClick={() => {
+                    if (momentary === !!i) return;
+                    releaseAll();
+                    setMomentary(!!i);
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </span>
+            <small>{momentary ? "按住接通" : "点击切换"}</small>
+          </h4>
           {!inputs.length && <small>无手动输入</small>}
           {inputs.map((e) =>
             e.type === "BOOL" ? (
               <button
                 key={e.addr}
                 aria-pressed={!!state.bits.get(e.addr)}
-                onClick={() => toggle(e.addr)}
+                {...controls(e.addr)}
+                className={momentary ? "momentary" : ""}
               >
                 <span>
                   <b>{e.addr}</b> {e.name}
@@ -149,7 +252,10 @@ function Running({ project, options, program }: Props & { program: Program }) {
                 <strong>{state.bits.get(e.addr) ? "ON" : "OFF"}</strong>
               </button>
             ) : (
-              <label key={e.addr}>
+              <label
+                key={e.addr}
+                data-message={"请填写有效的 " + e.type + " 数值"}
+              >
                 {e.addr} {e.name}
                 <input
                   key={resetKey}
@@ -159,19 +265,35 @@ function Running({ project, options, program }: Props & { program: Program }) {
                   defaultValue="0"
                   onChange={(ev) => {
                     const v = ev.target.value;
-                    const invalid =
-                      !v ||
-                      e.type === "TIMER" ||
-                      e.type === "COUNTER" ||
-                      operandError(v, e.type, false);
-                    ev.target.setCustomValidity(
-                      invalid ? "请输入有效的 " + e.type + " 数值" : "",
-                    );
-                    if (!invalid) change(e.addr, Number(v));
+                    const issue =
+                      !v || e.type === "TIMER" || e.type === "COUNTER"
+                        ? "请填写数值"
+                        : operandError(v, e.type, false);
+                    ev.target.setCustomValidity(issue);
+                  }}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Escape") {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      ev.currentTarget.value = String(
+                        state.numbers.get(e.addr) ?? 0,
+                      );
+                      ev.currentTarget.setCustomValidity("");
+                    }
+                    if (ev.key === "Enter" && ev.currentTarget.reportValidity())
+                      ev.currentTarget.blur();
                   }}
                   onBlur={(ev) => {
-                    ev.target.value = String(state.numbers.get(e.addr) ?? 0);
-                    ev.target.setCustomValidity("");
+                    const input = ev.currentTarget;
+                    const old = state.numbers.get(e.addr) ?? 0;
+                    if (
+                      input.validity.valid &&
+                      input.value &&
+                      Number(input.value) !== old
+                    )
+                      change(e.addr, Number(input.value));
+                    else input.value = String(old);
+                    input.setCustomValidity("");
                   }}
                 />
               </label>
@@ -207,6 +329,11 @@ function Running({ project, options, program }: Props & { program: Program }) {
             })}
         </div>
         <div className="simSheet">
+          <div className="stateLegend">
+            <span>地址 ON</span>
+            <span>地址 OFF</span>
+            <span>线路导通</span>
+          </div>
           {diagrams.map((n, i) => {
             const width = 80 + n.rows[0].length * 116;
             return (
@@ -228,7 +355,7 @@ function Running({ project, options, program }: Props & { program: Program }) {
                   editing={false}
                   options={{ ...options, address: true }}
                   live={state}
-                  toggle={toggle}
+                  controls={controls}
                 />
               </section>
             );

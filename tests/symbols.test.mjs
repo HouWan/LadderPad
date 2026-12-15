@@ -78,6 +78,8 @@ test("timer and counter references include contacts, exclude constants and respe
 });
 test("data pins count separately and check width and writable targets", () => {
   const p = example(15);
+  assert.deepEqual(indexProject(p).get("VW10").issues, []);
+  p.nets[1].rows[0][1].params.OUT = "VW10";
   p.nets[0].rows[0][1].params.IN2 = "vw0";
   const idx = indexProject(p),
     src = idx.get("VW0");

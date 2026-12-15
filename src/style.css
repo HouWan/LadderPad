@@ -907,7 +907,7 @@ dialog.blockDialog {
 .blockFooter {
   justify-content: flex-end;
   position: sticky;
-  bottom: -24px;
+  bottom: 0;
   padding: 10px 0;
   background: white;
   border-top: 1px solid #e5ebf3;
@@ -1242,8 +1242,7 @@ dialog.simDialog {
   stroke: #009965;
   stroke-width: 3.2;
 }
-.simLive circle,
-.simLive text:first-of-type {
+.simLive circle:not(.bitDot) {
   fill: #008658;
 }
 .simActiveBlock .blockShape > g:first-child > path:first-of-type {
@@ -1316,4 +1315,233 @@ dialog.simDialog {
   .simSheet section {
     min-width: 0 !important;
   }
+}
+
+/* Simulation controls and address values */
+.simMonitor .inputMode {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.inputMode span {
+  display: flex;
+  background: #eff3fa;
+  border-radius: 9px;
+  padding: 3px;
+}
+.simMonitor .inputMode button {
+  font-size: 13px;
+  min-height: 36px;
+  min-width: 48px;
+  justify-content: center;
+  padding: 0 9px;
+  margin: 0;
+  border: none;
+  background: none;
+  color: #52637b;
+}
+.simMonitor .inputMode button[aria-pressed="true"] {
+  background: white;
+  color: #205ed3;
+  box-shadow: 0 1px 4px #12254420;
+}
+.inputMode small {
+  font-weight: 400;
+}
+.simMonitor button.momentary,
+.simSheet [data-press] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.scanInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.simControls .scanInfo b {
+  font-size: 14px;
+  color: #2a4160;
+}
+.simSheet [data-input] {
+  cursor: pointer;
+}
+.simSheet .bitDot {
+  pointer-events: none;
+}
+@media (max-width: 660px) {
+  .scanInfo {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .simControls .scanInfo small {
+    width: auto;
+    font-size: 11px;
+  }
+  .simControls .scanInfo b {
+    font-size: 12px;
+  }
+}
+/* Drawing */
+.shortcuts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 50px;
+  gap: 3px;
+  border-top: 1px solid #dde6f2;
+  padding: 0 5px;
+}
+.shortcuts button {
+  flex: 1;
+  max-width: 68px;
+  min-width: 0;
+  padding: 0;
+  min-height: 43px;
+}
+.shortcuts svg {
+  width: 100%;
+  max-width: 43px;
+}
+.dropPreview {
+  fill: #2563eb15;
+  stroke: #79aafa;
+  stroke-width: 2;
+}
+.dropPreview.hold {
+  fill: #2563eb22;
+  stroke: #165bd4;
+  stroke-width: 4;
+}
+.dropPreview.valid,
+.dropPreview.invalid {
+  stroke-width: 3;
+  stroke-dasharray: 7 4;
+}
+.dropPreview.valid {
+  fill: #16a36a20;
+  stroke: #009560;
+}
+.dropPreview.invalid {
+  fill: #dc353520;
+  stroke: #d93030;
+}
+.addressPad .keys {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.padPrefixes,
+.padNumbers {
+  display: grid;
+  gap: 5px;
+}
+.padNumbers {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.padPrefixes {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.padPrefixes:has(button:nth-child(6):last-child),
+.padPrefixes:has(button:nth-child(11)) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.padPrefixes button:only-child {
+  max-width: 72px;
+}
+.simSheet .stateLegend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #455b77;
+  font-size: 12px;
+  margin: 0 auto 10px;
+}
+.stateLegend span:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: #059669;
+}
+.stateLegend span:nth-child(2):before {
+  background: #a7b4c7;
+}
+.stateLegend span:last-child:before {
+  width: 20px;
+  height: 3px;
+  vertical-align: middle;
+  border-radius: 0;
+}
+
+.addressPad button.padSpecial {
+  background: #e7efff;
+  color: #184da8;
+}
+.addressPad .keys button {
+  min-height: 40px;
+  font-size: 15px;
+}
+.addressPad .recent {
+  flex-wrap: nowrap;
+  overflow: auto;
+  padding: 2px;
+}
+.padSymbols {
+  max-height: 174px;
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.padSymbols button {
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  background: #f4f7fc;
+}
+.padSymbols b,
+.blockPad > b {
+  color: #215acc;
+}
+.blockPad {
+  border: 1px solid #dbe5f1;
+  border-radius: 10px;
+  padding: 10px 12px 0;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 450px) {
+  .addressPad .keys button {
+    font-size: 13px;
+  }
+}
+
+.blockDialog .body {
+  padding-bottom: 0;
+}
+.blockDialog .addressPad {
+  scroll-margin-bottom: 70px;
+}
+.simMonitor label:has(input:invalid) {
+  flex-wrap: wrap;
+}
+.simMonitor label:has(input:invalid)::after {
+  content: attr(data-message);
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #a33b18;
 }

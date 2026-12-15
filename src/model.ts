@@ -239,8 +239,8 @@ export function example(i: number, align = false): Project {
       break;
     }
     case 15:
-      for (const code of ["ADD", "SUB", "MUL", "DIV"])
-        rung(code, [start], code + " IN1=VW0 IN2=2 OUT=VW10");
+      for (const [index, code] of ["ADD", "SUB", "MUL", "DIV"].entries())
+        rung(code, [start], code + " IN1=VW0 IN2=2 OUT=VW" + (10 + index * 2));
       break;
     default:
       nets.push(network());

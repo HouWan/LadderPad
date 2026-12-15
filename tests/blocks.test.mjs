@@ -12,8 +12,15 @@ const server = await createServer({
 after(() => server.close());
 const { example, examples, part, validate, blockAt } =
   await server.ssrLoadModule("/src/model.ts");
-const { insert, branch, removeBranch, clearCell, insertRow, removeRow } =
-  await server.ssrLoadModule("/src/editing.ts");
+const {
+  canDrop,
+  insert,
+  branch,
+  removeBranch,
+  clearCell,
+  insertRow,
+  removeRow,
+} = await server.ssrLoadModule("/src/editing.ts");
 const { instruction, blockGroups, bitError, operandError } =
   await server.ssrLoadModule("/src/instructions.ts");
 
@@ -133,4 +140,16 @@ test("terminal coils follow the rail setting in the editor and exported sheet", 
       assert.equal(on.split("M14 0H").length - 1, count);
     }
   }
+});
+
+test("drop targets protect occupied cells, reserved lanes and the row limit", () => {
+  const n = example(4).nets[0];
+  const item = part("NO");
+  assert.equal(canDrop(n, 0, 0, item), false);
+  assert.equal(canDrop(n, 1, 1, item), false);
+  assert.equal(canDrop(n, 0, 2, item), true);
+  n.rows[1][2] = part("wire");
+  assert.equal(canDrop(n, 1, 2, item), true);
+  assert.equal(canDrop(n, 0, 2, part("CTU")), false);
+  assert.equal(canDrop(n, 58, 2, part("CTU")), false);
 });

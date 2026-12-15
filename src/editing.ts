@@ -24,12 +24,18 @@ export const defaults = {
   align: false,
   rail: false,
   quick: false,
+  shortcuts: false,
 };
 export type Settings = typeof defaults;
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem("ladderpad-display") || "{}");
-    return {...defaults,...saved}
+    return {
+      ...defaults,
+      shortcuts: window.matchMedia("(pointer: coarse), (max-width: 900px)")
+        .matches,
+      ...saved,
+    };
   } catch {
     return defaults;
   }
@@ -312,4 +318,18 @@ export function shiftLink(n: Network, from: Pos, to: number) {
     n.rows[r][x] ??= part("wire");
   }
   xs[xs.indexOf(c)] = to;
+}
+
+export function canDrop(net: Network, r: number, c: number, source: Part) {
+  if (r + depth(source) > 60) return false;
+  for (let y = r; y < r + depth(source); y++) {
+    if (!net.rows[y]) continue;
+    if (
+      occupied(net.rows[y][c]) ||
+      blockAt(net, y, c) ||
+      (y !== r && net.rows[y][c])
+    )
+      return false;
+  }
+  return true;
 }

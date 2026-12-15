@@ -1,3 +1,4 @@
+import { AddressPad } from "./AddressPad";
 import { useState } from "react";
 import { Cable, ArrowRight, ArrowLeft } from "lucide-react";
 import {
@@ -187,6 +188,8 @@ export function BlockForm({
   net,
   pos,
   focus,
+  recent,
+  symbols,
   onSave,
   onClose,
 }: {
@@ -194,6 +197,8 @@ export function BlockForm({
   net: Network;
   pos: Pos;
   focus: string;
+  recent: string[];
+  symbols: Map<string, string>;
   onSave: (p: Part, bindings: Bindings, pin?: Pin) => void;
   onClose: () => void;
 }) {
@@ -223,12 +228,21 @@ export function BlockForm({
       pinType(def, pin, draft.dataType),
       pin.side === "out",
     );
-    const issue=error||def.check?.(pin.key,v)
-    if(issue)errors[pin.key]=issue
+    const issue = error || def.check?.(pin.key, v);
+    if (issue) errors[pin.key] = issue;
   }
   const invalid = Object.keys(errors).length > 0;
   const first = def.pins.find((pin) => pin.type !== "BOOL")?.key;
   const active = focus || (def.prefix ? "addr" : first);
+  const [field, setField] = useState<HTMLInputElement | null>(null);
+  const pin = def.pins.find((p) => p.key === field?.name);
+  const kind = pin ? pinType(def, pin, draft.dataType) : def.prefix;
+  const padProps = {
+    inputMode: "none" as const,
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) =>
+      setField(e.currentTarget),
+  };
+
   return (
     <form
       className="blockForm"
@@ -247,6 +261,7 @@ export function BlockForm({
           元件编号
           <input
             aria-label="元件编号"
+            {...padProps}
             data-active={active === "addr" || undefined}
             name="addr"
             placeholder={def.prefix === "T" ? "T37" : "C0"}
@@ -297,7 +312,10 @@ export function BlockForm({
                 );
               return (
                 <div
-                  className={"pinField " + (focus === pin.key ? "focused" : "")}
+                  className={
+                    "pinField " +
+                    ((field?.name ?? focus) === pin.key ? "focused" : "")
+                  }
                   key={pin.key}
                 >
                   <div>
@@ -309,6 +327,7 @@ export function BlockForm({
                     <div className="pinBinding">
                       {direct !== null && (
                         <input
+                          {...padProps}
                           data-active={active === pin.key || undefined}
                           name={pin.key}
                           aria-label={pin.key}
@@ -335,6 +354,7 @@ export function BlockForm({
                   ) : (
                     <input
                       aria-label={pin.key}
+                      {...padProps}
                       data-active={active === pin.key || undefined}
                       name={pin.key}
                       placeholder={hint(type, !input)}
@@ -360,6 +380,36 @@ export function BlockForm({
           </div>
         );
       })}
+      {field && kind && (
+        <div className="blockPad">
+          <b>
+            {pin?.key ?? "元件编号"} ·{" "}
+            {field.name === "addr"
+              ? draft.addr
+              : kind === "BOOL"
+                ? (bindings[field.name] ?? field.value)
+                : draft.params![field.name]}
+          </b>
+          <AddressPad
+            key={field.name}
+            target={() => field}
+            kind={kind}
+            write={pin?.side === "out"}
+            recent={recent}
+            symbols={symbols}
+            apply={(value) => {
+              if (!pin) setDraft({ ...draft, addr: value });
+              else if (kind === "BOOL")
+                setBindings({ ...bindings, [pin.key]: value });
+              else
+                setDraft({
+                  ...draft,
+                  params: { ...draft.params, [pin.key]: value },
+                });
+            }}
+          />
+        </div>
+      )}
       <small className="bindHint">
         BOOL 地址对应引脚旁的触点或线圈。点接线按钮可保存并定位到画布。
       </small>

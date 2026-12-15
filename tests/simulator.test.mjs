@@ -75,9 +75,10 @@ test("compare, move and arithmetic", () => {
     run(example(13))({ "I0.0": true, VD8: 5 }).numbers.get("VD18"),
     5,
   );
-  assert.equal(
-    run(example(15))({ "I0.0": true, VW0: 11 }).numbers.get("VW10"),
-    5,
+  const results = run(example(15))({ "I0.0": true, VW0: 11 }).numbers;
+  assert.deepEqual(
+    ["VW10", "VW12", "VW14", "VW16"].map((addr) => results.get(addr)),
+    [13, 9, 22, 5],
   );
 });
 test("missing address, incomplete and unsupported diagrams stop before running", () => {
@@ -150,4 +151,18 @@ test("special bits remain read-only and unknown SM addresses are rejected", () =
   p.nets[0].rows[0][1] = part("OUT", "Q0.0");
   p.nets[0].rows[0][0] = part("NO", "SM0.2");
   assert.throws(() => compile(p), /暂不支持模拟/);
+});
+
+test("latched address is independent of conduction and instant scans add no time", () => {
+  const p = example(1);
+  const row = p.nets[0].rows[0];
+  row[1] = part("S", "Q0.0");
+  const step = run(p);
+  const first = step({ "I0.0": true }, 0);
+  assert.ok(first.lit.has(row[1]));
+  const second = step({ "I0.0": false }, 0);
+  assert.equal(second.bits.get("Q0.0"), true);
+  assert.equal(second.lit.has(row[1]), false);
+  assert.equal(second.scans, 2);
+  assert.equal(second.ms, 0);
 });

@@ -2,11 +2,13 @@
 import {
   useState,
   useMemo,
+  useLayoutEffect,
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { AddressPad } from "./AddressPad";
 import { Simulation } from "./Simulation";
 import { Play, SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
 import {
@@ -20,6 +22,7 @@ import {
   insert,
   connect,
   occupied,
+  canDrop,
   coil,
   output,
   outputBlock,
@@ -235,12 +238,20 @@ function IconButton({
     </button>
   );
 }
+type Snapshot = {
+  project: Project;
+  fold: number[];
+  ni: number;
+  sel?: Range;
+  top: number;
+  left: number;
+};
 function App() {
   const [id, setId] = useState(boot.id),
     [lib, setLib] = useState(boot.lib);
   const p = lib[id];
-  const [past, setPast] = useState<Project[]>([]),
-    [future, setFuture] = useState<Project[]>([]);
+  const [past, setPast] = useState<Snapshot[]>([]),
+    [future, setFuture] = useState<Snapshot[]>([]);
   const [sel, select] = useState<Range>(),
     [tool, setTool] = useState("select"),
     [grid, setGrid] = useState(true);
@@ -382,6 +393,21 @@ function App() {
     open("");
     view.current?.scrollTo(0, 0);
   }
+  const restoring = useRef<Snapshot | null>(null);
+  const snapshot = (): Snapshot => ({
+    project: p,
+    sel,
+    fold,
+    ni,
+    top: view.current?.scrollTop ?? 0,
+    left: view.current?.scrollLeft ?? 0,
+  });
+  useLayoutEffect(() => {
+    const entry = restoring.current;
+    if (!entry) return;
+    restoring.current = null;
+    view.current?.scrollTo(entry.left, entry.top);
+  }, [p]);
   function change(fn: (q: Project) => void, focus?: Range) {
     const q = structuredClone(p);
     try {
@@ -393,7 +419,7 @@ function App() {
       return;
     }
     last.current.time = 0;
-    setPast([...past.slice(-79), p]);
+    setPast([...past.slice(-79), snapshot()]);
     setFuture([]);
     setLib({ ...lib, [id]: q });
     select(focus);
@@ -403,12 +429,16 @@ function App() {
   function undo(back = true) {
     const stack = back ? past : future;
     if (!stack.length) return;
-    setLib({ ...lib, [id]: stack.at(-1)! });
-    select(undefined);
-    setFold([]);
-    setNi(0);
-    setPast(back ? past.slice(0, -1) : [...past, p]);
-    setFuture(back ? [...future, p] : future.slice(0, -1));
+    const entry = stack.at(-1)!;
+    const now = snapshot();
+    restoring.current = entry;
+    last.current.time = 0;
+    setLib({ ...lib, [id]: entry.project });
+    select(entry.sel);
+    setFold(entry.fold);
+    setNi(Math.min(entry.ni, entry.project.nets.length - 1));
+    setPast(back ? past.slice(0, -1) : [...past, now]);
+    setFuture(back ? [...future, now] : future.slice(0, -1));
   }
   function each(s: Range, fn: (r: number, c: number) => void) {
     for (let r = s.r; r <= s.endR; r++)
@@ -417,6 +447,9 @@ function App() {
   const [prefs, setPrefs] = useState(initialPrefs);
   const [recent, setRecent] = useState<string[]>([]);
   const [inline, setInline] = useState<Pos>();
+  const [preview, showPreview] = useState<
+    Pos & { mode: "press" | "hold" | "valid" | "invalid"; rows: number }
+  >();
   const [ghost, setGhost] = useState<{ type: string; x: number; y: number }>();
   const [touch, setTouch] = useState(false);
   const space = useRef(false);
@@ -621,6 +654,15 @@ function App() {
     ) {
       close();
       return notify("已到 40 列上限，请先移动功能块");
+    }
+    for (const value of [
+      ...Object.values(item.params ?? {}),
+      ...Object.values(bindings),
+    ]) {
+      if (value && /^[A-Z]/i.test(value))
+        setRecent((list) =>
+          [value, ...list.filter((x) => x !== value)].slice(0, 6),
+        );
     }
     remember(item.type, item.addr);
     if (
@@ -962,6 +1004,7 @@ function App() {
     points.set(e.pointerId, [x, y]);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (points.size > 1) {
+      showPreview(undefined);
       setGhost(undefined);
       const g = gesture.current!;
       clearTimeout(g.timer);
@@ -992,12 +1035,23 @@ function App() {
       !gesture.current.pan &&
       tool === "select" &&
       e.pointerType !== "mouse"
-    )
+    ) {
+      showPreview({
+        ...start,
+        mode: "press",
+        rows: depth(p.nets[start.i].rows[start.r][start.c]),
+      });
       gesture.current.timer = window.setTimeout(() => {
         if (!gesture.current) return;
         gesture.current.hold = true;
+        showPreview({
+          ...start,
+          mode: "hold",
+          rows: depth(p.nets[start.i].rows[start.r][start.c]),
+        });
         select(bounds(start));
       }, 380);
+    }
   }
   function drag(e: ReactPointerEvent) {
     const g = gesture.current;
@@ -1015,6 +1069,7 @@ function App() {
     }
     if (g.cancel || Math.hypot(x - g.x, y - g.y) < 6) return;
     g.moved = true;
+    showPreview(undefined);
     clearTimeout(g.timer);
     const to = locate(x, y);
     if (
@@ -1035,6 +1090,12 @@ function App() {
       g.link ||
       (!g.node && tool === "select" && item && occupied(item) && !e.shiftKey)
     ) {
+      if (!g.link && item && to)
+        showPreview({
+          ...to,
+          mode: canDrop(p.nets[to.i], to.r, to.c, item) ? "valid" : "invalid",
+          rows: depth(item),
+        });
       setGhost({ type: g.link ? "down" : item!.type, x, y });
       if (to) select(bounds(to));
       return;
@@ -1043,6 +1104,7 @@ function App() {
   }
   function up(e: ReactPointerEvent) {
     setGhost(undefined);
+    showPreview(undefined);
     points.delete(e.pointerId);
     const g = gesture.current;
     if (!g) return;
@@ -1102,11 +1164,11 @@ function App() {
         !e.shiftKey
       ) {
         const source = p.nets[a.i].rows[a.r][a.c];
-        const target = p.nets[b.i].rows[b.r][b.c];
+
         if (
           source &&
           source.type !== "wire" &&
-          (!target || target.type === "wire")
+          canDrop(p.nets[b.i], b.r, b.c, source)
         ) {
           change((q) => {
             clearCell(q.nets[a.i], a.r, a.c);
@@ -1144,6 +1206,7 @@ function App() {
     return (
       <button
         key={t}
+        aria-label={instruction(t)?.title || names[t] || t}
         title={instruction(t)?.help || names[t] || t}
         className={tool === t ? "active" : ""}
         draggable
@@ -1562,6 +1625,7 @@ function App() {
                           i={i}
                           selection={sel}
                           matches={matches}
+                          preview={preview}
                           grid={grid}
                           cellWidth={cellWidth}
                           options={prefs}
@@ -1583,7 +1647,10 @@ function App() {
               </div>
             </div>
             {touch && sel && !inline && !modal && (
-              <div className="quick">
+              <div
+                className="quick"
+                style={{ bottom: prefs.shortcuts ? 110 : 60 }}
+              >
                 <button onClick={() => edit(sel)}>
                   <Pencil />
                   编辑
@@ -1601,6 +1668,13 @@ function App() {
                 <button onClick={() => open("编辑选区")}>
                   <Ellipsis />
                 </button>
+              </div>
+            )}
+            {prefs.shortcuts && (
+              <div className="shortcuts" role="group" aria-label="常用指令">
+                {["NO", "NC", "OUT", "S", "R", "wire", "branch"].map((t) =>
+                  palette(t, true),
+                )}
               </div>
             )}
             <footer>
@@ -1701,6 +1775,7 @@ function App() {
                     ["note", "显示注释"],
                     ["dark", "深色模式"],
                     ["right", "指令库靠右"],
+                    ["shortcuts", "显示常用指令快捷栏"],
                     ["quick", "快速绘制（跳过属性弹窗）"],
                     ["align", "新插入的线圈与定时、计数块靠右"],
                     ["rail", "显示右母线"],
@@ -2191,6 +2266,8 @@ function App() {
                 net={p.nets[sel.i]}
                 pos={sel}
                 focus={pinFocus}
+                recent={recent}
+                symbols={symbols}
                 onSave={saveBlock}
                 onClose={close}
               />
@@ -2224,6 +2301,11 @@ function App() {
                   {draft.type === "BLOCK" ? "功能块名称" : "地址 / 操作数"}
                   <input
                     ref={addr}
+                    inputMode={
+                      ["NO", "NC", "OUT", "S", "R"].includes(draft.type)
+                        ? "none"
+                        : "text"
+                    }
                     list="known"
                     maxLength={40}
                     autoFocus
@@ -2241,33 +2323,6 @@ function App() {
                     placeholder="例如 I0.0、Q0.0、T37"
                   />
                 </label>
-                <div className="recent">
-                  {recent.map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          addr: a,
-                          label: outputBlock(draft.type)
-                            ? draft.label
-                            : symbols.get(a) || "",
-                        })
-                      }
-                    >
-                      {a}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft({ ...draft, addr: increment(draft.addr) })
-                    }
-                  >
-                    递增
-                  </button>
-                </div>
                 <datalist id="known">
                   {Array.from(symbols.keys()).map((a) => (
                     <option key={a}>{a}</option>
@@ -2276,39 +2331,24 @@ function App() {
                 {draftIssue && (
                   <small role="alert">{draftIssue}，仍可保存草稿</small>
                 )}
-                <div className="keys">
-                  {"I Q M V T C SM 1 2 3 4 5 6 7 8 9 0 . ⌫ 清空"
-                    .split(" ")
-                    .map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onPointerDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          const a = addr.current!,
-                            start = a.selectionStart ?? 0,
-                            end = a.selectionEnd ?? 0;
-                          const text =
-                            k === "清空"
-                              ? ""
-                              : a.value.slice(
-                                  0,
-                                  k === "⌫" && start === end
-                                    ? Math.max(0, start - 1)
-                                    : start,
-                                ) +
-                                (k === "⌫" ? "" : k) +
-                                a.value.slice(end);
-                          setDraft({ ...draft, addr: text.slice(0, 40) });
-                          requestAnimationFrame(() =>
-                            a.setSelectionRange(text.length, text.length),
-                          );
-                        }}
-                      >
-                        {k}
-                      </button>
-                    ))}
-                </div>
+                {["NO", "NC", "OUT", "S", "R"].includes(draft.type) && (
+                  <AddressPad
+                    target={() => addr.current}
+                    kind="BOOL"
+                    write={coil(draft.type)}
+                    recent={recent}
+                    symbols={symbols}
+                    apply={(value, picked) =>
+                      setDraft({
+                        ...draft,
+                        addr: value,
+                        label: picked
+                          ? symbols.get(canonical(value)) || ""
+                          : draft.label,
+                      })
+                    }
+                  />
+                )}
                 <label>
                   {groups["位逻辑"].includes(draft.type)
                     ? "符号名称"
