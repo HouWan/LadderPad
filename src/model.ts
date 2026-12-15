@@ -1,3 +1,4 @@
+import { validSymbols, type SymbolEntry } from "./symbols";
 import { blockGroups, instruction, span, type DataType } from "./instructions";
 export const groups: Record<string, string[]> = {
   位逻辑: ["NO", "NC", "OUT", "S", "R", "P", "N", "NOT", "NOP"],
@@ -37,7 +38,12 @@ export type Network = {
   rows: Cell[][];
   links: number[][];
 };
-export type Project = { format: 2; name: string; nets: Network[] };
+export type Project = {
+  format: 2;
+  symbols?: SymbolEntry[];
+  name: string;
+  nets: Network[];
+};
 // Each link is a column boundary joining this row to the next one.
 export interface Simulator {
   scan(
@@ -242,6 +248,8 @@ export function example(i: number, align = false): Project {
   return { format: 2, name: examples[i] || "未命名工程", nets };
 }
 export function validate(p: Project) {
+  if (p.symbols !== undefined && !validSymbols(p.symbols))
+    throw Error("符号表格式错误或地址、名称重复");
   const str = (v: unknown) => typeof v === "string" && v.length <= 500;
   if (
     p.format !== 2 ||

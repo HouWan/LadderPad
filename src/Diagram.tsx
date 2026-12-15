@@ -1,6 +1,6 @@
 import { BlockShape, pitch } from "./Block";
 import { defaults, coil, type Settings } from "./editing";
-import { blockAt, type Network, type Part } from "./model";
+import { depth, blockAt, type Network, type Part } from "./model";
 export const ink = "#253750",
   blue = "#2160d9";
 export function Glyph({
@@ -165,6 +165,7 @@ export function Diagram({
   n,
   i,
   width,
+  matches,
   selection,
   cellWidth,
   grid = true,
@@ -176,6 +177,7 @@ export function Diagram({
   n: Network;
   i: number;
   width: number;
+  matches?: Set<Part>;
   selection?: Range;
   cellWidth?: number;
   grid?: boolean;
@@ -392,6 +394,29 @@ export function Diagram({
               ),
           ),
         )}
+        {editing &&
+          !!matches?.size &&
+          n.rows.map((row, r) =>
+            row.map(
+              (cell, c) =>
+                cell &&
+                matches.has(cell) && (
+                  <rect
+                    key={r + "-" + c}
+                    className="addressMatch"
+                    pointerEvents="none"
+                    x={w * c + 5}
+                    y={offsets[r] + 5}
+                    width={w - 10}
+                    height={pitch * depth(cell) - 10}
+                    rx={5}
+                    stroke="#d18a12"
+                    strokeWidth={2}
+                    fill="#fbbf2415"
+                  />
+                ),
+            ),
+          )}
       </g>
     </svg>
   );

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import {
   useState,
+  useMemo,
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
@@ -73,7 +74,6 @@ import {
   FileImage,
   FileJson,
   Printer,
-  Save,
 } from "lucide-react";
 import {
   groups,
@@ -87,6 +87,14 @@ import {
   type Network,
   type Project,
 } from "./model";
+import { SymbolTable } from "./SymbolTable";
+import {
+  repeatedWrite,
+  addressError,
+  indexProject,
+  applyEdit,
+  canonical,
+} from "./symbols";
 import { Diagram, Glyph, bounds, type Pos, type Range } from "./Diagram";
 import { ensureSpace, blockAt, depth } from "./model";
 import { instruction, type Pin } from "./instructions";
@@ -276,12 +284,31 @@ function App() {
 
   const n = p.nets[ni],
     current = sel && p.nets[sel.i]?.rows[sel.r]?.[sel.c];
-  const symbols = new Map<string, string>();
-  for (const net of p.nets)
-    for (const row of net.rows)
-      for (const cell of row)
-        if (cell?.addr && !outputBlock(cell.type))
-          symbols.set(cell.addr, cell.label || symbols.get(cell.addr) || "");
+  const index = useMemo(() => indexProject(p), [p]);
+  const symbols = useMemo(
+    () => new Map([...index.values()].map((e) => [e.addr, e.name])),
+    [index],
+  );
+  const warnings = [...index.values()].filter((e) => e.issues.length).length;
+  const [located, setLocated] = useState<{ range: Range; addr: string }>();
+  const active =
+    located && located.range === sel
+      ? located.addr
+      : current && sel?.c === sel?.endC && sel?.r === sel?.endR
+        ? canonical(current.addr)
+        : "";
+  const matches = new Set(index.get(active)?.refs.map((ref) => ref.cell));
+  const existingWrites =
+    index
+      .get(canonical(draft.addr))
+      ?.refs.filter((ref) => ref.write && ref.cell !== current)
+      .map((ref) => ref.cell.type) ?? [];
+  const draftIssue =
+    addressError(draft.addr, draft.type) ||
+    (["OUT", "S", "R"].includes(draft.type) &&
+    repeatedWrite([...existingWrites, draft.type])
+      ? "重复输出，已有其他元件写入此地址"
+      : "");
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify({ id, lib }));
@@ -507,7 +534,11 @@ function App() {
     const item =
       replace && old && !outputBlock(t) && !old.lanes
         ? { ...old, type: t }
-        : part(t, value, outputBlock(t) ? "" : symbols.get(value) || "");
+        : part(
+            t,
+            value,
+            outputBlock(t) ? "" : symbols.get(canonical(value)) || "",
+          );
     const pos = { i, r, c: target };
     const focus = bounds(pos);
 
@@ -604,12 +635,12 @@ function App() {
           const previous = n.rows[y][x];
           if (previous && previous.type !== "wire") {
             previous.addr = value;
-            previous.label = symbols.get(value) || previous.label;
+            previous.label = symbols.get(canonical(value)) || previous.label;
           } else if (value) {
             n.rows[y][x] = part(
               input ? "NO" : "OUT",
               value,
-              symbols.get(value) || "",
+              symbols.get(canonical(value)) || "",
             );
             connect(n, y, x);
           }
@@ -842,6 +873,7 @@ function App() {
         cmd = e.metaKey || e.ctrlKey;
       if (cmd) {
         if (k === "d" && sel) duplicate();
+        else if (k === "k") open("符号表");
         else if (k === "enter") addNet();
         else if (k === "z") undo(!e.shiftKey);
         else if (k === "y") undo(false);
@@ -1158,8 +1190,8 @@ function App() {
     const focus = advance ? nextCell(sel) : sel;
     const autoLabel =
       current?.addr !== address &&
-      draft.label === symbols.get(current?.addr || "") &&
-      symbols.get(address);
+      draft.label === symbols.get(canonical(current?.addr || "")) &&
+      symbols.get(canonical(address));
 
     change(
       (q) =>
@@ -1168,7 +1200,7 @@ function App() {
           addr: address,
           label: outputBlock(draft.type)
             ? draft.label
-            : autoLabel || draft.label || symbols.get(address) || "",
+            : autoLabel || draft.label || symbols.get(canonical(address)) || "",
         }),
       focus,
     );
@@ -1182,6 +1214,8 @@ function App() {
     const addr =
       cell?.type === "BLOCK" ? value.trim() : value.trim().toUpperCase();
     if (!cell || addr === cell.addr) return;
+    const issue = addressError(addr, cell.type);
+    if (issue) notify(issue + "，已保留草稿");
     remember(cell.type, addr);
     change(
       (q) =>
@@ -1190,7 +1224,7 @@ function App() {
           addr,
           label: outputBlock(cell.type)
             ? cell.label
-            : symbols.get(addr) || cell.label,
+            : symbols.get(canonical(addr)) || cell.label,
         }),
       bounds(inline),
     );
@@ -1325,9 +1359,16 @@ function App() {
                   />
                 </label>
                 <div className="library">{library()}</div>
-                <button className="symbols" onClick={() => open("符号表")}>
+                <button
+                  title="符号表 (Ctrl / ⌘ + K)"
+                  className="symbols"
+                  onClick={() => open("符号表")}
+                >
                   <TableProperties />
-                  符号表
+                  符号表{" "}
+                  {warnings > 0 && (
+                    <small className="symWarning">{warnings} 待检查</small>
+                  )}
                   <div className="grow" />
                   <ChevronRight />
                 </button>
@@ -1510,6 +1551,7 @@ function App() {
                           n={a}
                           i={i}
                           selection={sel}
+                          matches={matches}
                           grid={grid}
                           cellWidth={cellWidth}
                           options={prefs}
@@ -1605,11 +1647,13 @@ function App() {
       />
       <dialog
         className={
-          modal === "功能块属性"
-            ? "blockDialog"
-            : modal === "编辑选区"
-              ? "selectionDialog"
-              : undefined
+          modal === "符号表"
+            ? "symbolDialog"
+            : modal === "功能块属性"
+              ? "blockDialog"
+              : modal === "编辑选区"
+                ? "selectionDialog"
+                : undefined
         }
         aria-label={modal}
         ref={dialog}
@@ -1860,35 +1904,38 @@ function App() {
               ))}
             {modal === "选择指令" && library()}
             {modal === "符号表" && (
-              <>
-                {!symbols.size && "填写元件地址后即可编辑符号。"}
-                {Array.from(symbols).map(([a, l]) => (
-                  <form
-                    key={a}
-                    className="row"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const label = String(
-                        new FormData(e.currentTarget).get("label"),
-                      );
-                      change((q) =>
-                        q.nets.forEach((net) =>
-                          net.rows.flat().forEach((cell) => {
-                            if (cell?.addr === a && !outputBlock(cell.type))
-                              cell.label = label;
-                          }),
-                        ),
-                      );
-                    }}
-                  >
-                    <b>{a}</b>
-                    <input name="label" defaultValue={l} maxLength={40} />
-                    <button title="同步此地址的全部名称">
-                      <Save />
-                    </button>
-                  </form>
-                ))}
-              </>
+              <SymbolTable
+                project={p}
+                index={index}
+                locate={(ref, addr) => {
+                  const range = bounds({ i: ref.i, r: ref.r, c: ref.c });
+                  close();
+                  setNi(ref.i);
+                  setTool("select");
+                  select(range);
+                  setLocated({ range, addr });
+                  if (innerWidth <= 900) setSidebar(false);
+                  reveal(range);
+                }}
+                save={(source, item) => {
+                  if (change((q) => applyEdit(q, source, item))) {
+                    if (source && source.addr !== item.addr) {
+                      setRecent([]);
+                      lastAddr.current = {};
+                    }
+                    notify(
+                      source && source.addr !== item.addr
+                        ? "已替换 " + source.refs.length + " 处引用"
+                        : "已保存符号",
+                    );
+                  }
+                }}
+                remove={(addr) =>
+                  change((q) => {
+                    q.symbols = q.symbols?.filter((e) => e.addr !== addr);
+                  })
+                }
+              />
             )}
             {selectedNet && sel && (
               <div className="selectionTools">
@@ -2213,8 +2260,8 @@ function App() {
                     <option key={a}>{a}</option>
                   ))}
                 </datalist>
-                {/^[IQM]\d+$/i.test(draft.addr) && (
-                  <small>位地址可补充 .0 至 .7</small>
+                {draftIssue && (
+                  <small role="alert">{draftIssue}，仍可保存草稿</small>
                 )}
                 <div className="keys">
                   {"I Q M V T C SM 1 2 3 4 5 6 7 8 9 0 . ⌫ 清空"
@@ -2259,7 +2306,7 @@ function App() {
                     onChange={(e) =>
                       setDraft({ ...draft, label: e.target.value })
                     }
-                    placeholder={symbols.get(draft.addr) || "可选"}
+                    placeholder={symbols.get(canonical(draft.addr)) || "可选"}
                   />
                 </label>
                 <label>
@@ -2302,6 +2349,11 @@ function App() {
                 </p>
                 <p>
                   单击地址直接输入，双击元件编辑属性。已有元件前插入会腾出位置，选区菜单可以替换。拖动支路竖线中段可调整端点。长按后拖动可移动元件，长按松开进入菜单。
+                </p>
+                <h4>地址与符号表</h4>
+                <p>
+                  在指令库底部点「符号表」或按 Ctrl / ⌘ +
+                  K。点选地址可改名、全局替换或查看交叉引用。点击引用定位到画布，金色边框标出相同地址。
                 </p>
                 <h4>功能块接线</h4>
                 <p>
