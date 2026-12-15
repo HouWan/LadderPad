@@ -6,6 +6,7 @@ export const tick = 50;
 export function initial() {
   return {
     ms: 0,
+    scans: 0,
     bits: new Map<string, boolean>(),
     numbers: new Map<string, number>(),
     previous: new Map<Part, boolean[]>(),
@@ -15,6 +16,14 @@ export function initial() {
   };
 }
 type State = ReturnType<typeof initial>;
+// A new simulation or reset models power-up. Pause preserves the scan count.
+const systemBits = new Map<string, (state: State) => boolean>([
+  ["SM0.0", () => true],
+  ["SM0.1", (s) => s.scans === 1],
+  ["SM0.3", (s) => s.scans === 1],
+  ["SM0.5", (s) => s.ms % 1000 >= 500],
+  ["SM0.6", (s) => s.scans % 2 === 1],
+]);
 type Op = { cell: Part; inputs: number[]; out: number; where: string };
 const coils = ["OUT", "S", "R"];
 // Vertical segments join row boundaries into a single node. Each column
@@ -108,7 +117,7 @@ export function compile(project: Project) {
       throw Error(e.addr + " 缺少对应功能块");
     if (e.addr.startsWith("SM") && e.refs.some((r) => r.write))
       throw Error(e.addr + " 为模拟时钟或系统位，不能写入");
-    if (e.addr.startsWith("SM") && !["SM0.0", "SM0.5"].includes(e.addr))
+    if (e.addr.startsWith("SM") && !systemBits.has(e.addr))
       throw Error(e.addr + " 暂不支持模拟");
   }
   return { networks, index };
@@ -227,8 +236,8 @@ export function scan(program: Program, prior: State, dt = tick) {
   s.numbers = new Map(prior.numbers);
   s.previous = new Map(prior.previous);
   s.times = new Map(prior.times);
-  s.bits.set("SM0.0", true);
-  s.bits.set("SM0.5", s.ms % 1000 >= 500);
+  s.scans = prior.scans + 1;
+  for (const [addr, read] of systemBits) s.bits.set(addr, read(s));
   for (const { ops, vertical } of program.networks) {
     const hot = new Set([0]);
     for (const op of ops) {

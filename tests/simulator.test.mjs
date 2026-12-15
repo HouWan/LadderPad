@@ -115,3 +115,39 @@ test("set/reset retain state and positive edges last one scan", () => {
   assert.ok(pulse({ "I0.0": true }).bits.get("Q0.0"));
   assert.equal(pulse().bits.get("Q0.0"), false);
 });
+
+test("SM startup and scan clock signals drive contacts across networks", () => {
+  const addresses = ["SM0.1", "SM0.3", "SM0.6", "SM0.5", "SM0.0"];
+  const p = example(1);
+  p.nets = addresses.map((addr, i) => {
+    const net = example(1).nets[0];
+    net.rows[0][0] = part("NO", addr);
+    net.rows[0][1] = part("OUT", "Q0." + i);
+    return net;
+  });
+  const program = compile(p);
+  let state = initial();
+  function check(dt, expected) {
+    state = scan(program, state, dt);
+    assert.deepEqual(addresses.map((a) => state.bits.get(a)), expected);
+    assert.deepEqual(addresses.map((_, i) => state.bits.get("Q0." + i)), expected);
+  }
+  check(0, [true, true, true, false, true]);
+  check(0, [false, false, false, false, true]);
+  check(500, [false, false, true, true, true]);
+  check(50, [false, false, false, true, true]);
+  state = initial();
+  check(50, [true, true, true, false, true]);
+  check(50, [false, false, false, false, true]);
+});
+
+test("special bits remain read-only and unknown SM addresses are rejected", () => {
+  const p = example(1);
+  for (const addr of ["SM0.1", "SM0.3", "SM0.6"]) {
+    p.nets[0].rows[0][1] = part("OUT", addr);
+    assert.throws(() => compile(p), /不能写入/);
+  }
+  p.nets[0].rows[0][1] = part("OUT", "Q0.0");
+  p.nets[0].rows[0][0] = part("NO", "SM0.2");
+  assert.throws(() => compile(p), /暂不支持模拟/);
+});
