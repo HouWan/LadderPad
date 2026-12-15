@@ -1,3 +1,4 @@
+import { canonical } from "./symbols";
 import { BlockShape, pitch } from "./Block";
 import { defaults, coil, type Settings } from "./editing";
 import { depth, blockAt, type Network, type Part } from "./model";
@@ -165,6 +166,8 @@ export function Diagram({
   n,
   i,
   width,
+  live,
+  toggle,
   matches,
   selection,
   cellWidth,
@@ -177,6 +180,8 @@ export function Diagram({
   n: Network;
   i: number;
   width: number;
+  live?: { lit: Set<Part>; links: Set<string> };
+  toggle?: (a: string) => void;
   matches?: Set<Part>;
   selection?: Range;
   cellWidth?: number;
@@ -260,7 +265,25 @@ export function Diagram({
         {n.rows.map((row, r) => (
           <g key={r} transform={`translate(0,${52 + offsets[r]})`}>
             {row.map((p, c) => (
-              <g key={c} transform={`translate(${w * (c + 0.5)},0)`}>
+              <g
+                className={p && live?.lit.has(p) ? "simLive" : undefined}
+                onClick={
+                  toggle && p && ["NO", "NC"].includes(p.type)
+                    ? () => toggle(canonical(p.addr))
+                    : undefined
+                }
+                key={c}
+                transform={`translate(${w * (c + 0.5)},0)`}
+              >
+                {live && p && (
+                  <rect
+                    x={-w / 2}
+                    y={-51}
+                    width={w}
+                    height={102}
+                    fill="transparent"
+                  />
+                )}
                 {p &&
                   (p.type === "wire" ? (
                     <path
@@ -328,6 +351,9 @@ export function Diagram({
             ))}
             {[...links[r]].map((x) => (
               <g
+                className={
+                  live?.links.has([i, r, x].join()) ? "simLive" : undefined
+                }
                 key={x}
                 transform={`translate(${w * x},0)`}
                 pointerEvents="none"
@@ -378,6 +404,7 @@ export function Diagram({
             (cell, c) =>
               cell?.lanes && (
                 <g
+                  className={live?.lit.has(cell) ? "simActiveBlock" : undefined}
                   key={r + "-" + c}
                   transform={`translate(${w * (c + 0.5)},${52 + offsets[r]})`}
                 >

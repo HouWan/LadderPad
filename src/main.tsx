@@ -7,7 +7,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
+import { Simulation } from "./Simulation";
+import { Play, SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
 import {
   branch,
   removeRow,
@@ -1308,6 +1309,15 @@ function App() {
             )}
           </small>
           <div className="grow" />
+          <button
+            className="simulate"
+            aria-label="模拟"
+            title="模拟"
+            onClick={() => open("逻辑模拟")}
+          >
+            <Play />
+            模拟
+          </button>
           <button title="示例工程" onClick={() => open("示例工程")}>
             <BookOpen />
             <span>示例</span>
@@ -1647,13 +1657,15 @@ function App() {
       />
       <dialog
         className={
-          modal === "符号表"
-            ? "symbolDialog"
-            : modal === "功能块属性"
-              ? "blockDialog"
-              : modal === "编辑选区"
-                ? "selectionDialog"
-                : undefined
+          modal === "逻辑模拟"
+            ? "simDialog"
+            : modal === "符号表"
+              ? "symbolDialog"
+              : modal === "功能块属性"
+                ? "blockDialog"
+                : modal === "编辑选区"
+                  ? "selectionDialog"
+                  : undefined
         }
         aria-label={modal}
         ref={dialog}
@@ -1679,6 +1691,7 @@ function App() {
             </button>
           </div>
           <div className="body" key={modal}>
+            {modal === "逻辑模拟" && <Simulation project={p} options={prefs} />}
             {modal === "显示设置" && (
               <div className="preferences">
                 {(

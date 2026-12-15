@@ -28,6 +28,6 @@ define("ABS_DEMO", {
 - [模型](../src/model.ts) 使用单格锚点和 `lanes` 记录跨度。例如 CTU 初始为 `[0, 1, 2]`，在 CU 与 R 之间插入一行后变为 `[0, 2, 3]`。始终使用 `lanes[pin.row]` 计算引脚实际位置。
 - [编辑逻辑](../src/editing.ts) 中的 `insertRow`、`removeRow`、`wireBlock` 和 `connect` 维护网格。占用区下面的空格不能存放其他元件。新增操作沿用 `change` 的副本校验与撤销机制。
 - [Block.tsx](../src/Block.tsx) 的 BlockShape 绘制图形，BlockForm 编辑属性。布尔引脚对应的真实触点和线圈由画布保存，避免在 `params` 中重复记录它们的地址。
-- 当前通用布局支持每行一个输入和一个输出。新增特殊布局、复杂数据类型或运行模拟时，需单独实现相应能力。项目中的比较和运算使用统一教学图形。
+- 当前通用布局支持每行一个输入和一个输出。扩展指令时，在 [模拟引擎](../src/simulator.ts) 中检查接线与求值逻辑，在 [扫描测试](../tests/simulator.test.mjs) 中覆盖正常输入和边界条件。项目中的比较和运算使用统一教学图形。
 
 指令术语可参考 [Siemens S7-200 SMART 系统手册 V2.8](https://cache.industry.siemens.com/dl/files/610/109745610/att_1154700/v1/s7-200_SMART_system_manual_en-US.pdf)。

@@ -1125,3 +1125,195 @@ dialog.symbolDialog {
     padding: 0 7px;
   }
 }
+
+.simulate {
+  background: #e4f7ef;
+  color: #087450;
+  font-weight: 600;
+}
+dialog.simDialog {
+  width: 96vw;
+  max-width: 1400px;
+  height: 94dvh;
+  max-height: 96dvh;
+  overflow: hidden;
+}
+.simDialog article,
+.simDialog .body,
+.sim {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.simDialog .body {
+  padding: 0;
+}
+.simControls,
+.simLayout,
+.simMonitor button,
+.simMonitor div,
+.simMonitor label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.simControls {
+  padding: 8px 18px;
+  border-bottom: 1px solid #dde6ef;
+  flex-wrap: wrap;
+}
+.simControls b {
+  color: #087450;
+}
+.simControls small {
+  margin-left: auto;
+  color: #566880;
+}
+.simLayout {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  gap: 0;
+}
+.simMonitor {
+  width: 250px;
+  overflow: auto;
+  padding: 4px 12px 18px;
+  flex: none;
+}
+.simMonitor h4 {
+  color: #536682;
+  margin: 18px 6px 10px;
+}
+.simMonitor button,
+.simMonitor div,
+.simMonitor label {
+  border: 1px solid #dce5f1;
+  border-radius: 9px;
+  margin: 6px 0;
+  padding: 11px 10px;
+  width: 100%;
+  justify-content: space-between;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 46px;
+  font-size: 14px;
+}
+.simMonitor button {
+  background: #eff5ff;
+  color: #2355a7;
+}
+.simMonitor strong {
+  font-size: 13px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.simMonitor .powered,
+.simMonitor button[aria-pressed="true"] {
+  background: #dcf9ec;
+  color: #006e4a;
+  border-color: #72d7ae;
+}
+.simMonitor input[type="number"] {
+  width: 100px;
+  padding: 5px;
+  margin: 0;
+}
+.simSheet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: #f2f5f9;
+}
+.simSheet section {
+  margin: 0 auto 14px;
+}
+.simSheet header b {
+  color: #215bd0;
+}
+.simLive {
+  color: #008658;
+}
+.simLive path,
+.simActiveBlock .blockShape > g:first-child > rect {
+  stroke: #009965;
+  stroke-width: 3.2;
+}
+.simLive circle,
+.simLive text:first-of-type {
+  fill: #008658;
+}
+.simActiveBlock .blockShape > g:first-child > path:first-of-type {
+  fill: #a9f2cf;
+}
+.simError {
+  padding: 18px;
+  color: #a43613;
+  background: #fff4eb;
+}
+@media (max-width: 900px) {
+  .simLayout {
+    flex-direction: column;
+  }
+  .simMonitor {
+    width: auto;
+    max-height: 29dvh;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(188px, 100%), 1fr));
+    gap: 5px;
+    padding: 8px;
+  }
+  .simMonitor h4 {
+    grid-column: 1/-1;
+    margin: 4px;
+  }
+  .simMonitor button,
+  .simMonitor div,
+  .simMonitor label {
+    margin: 0;
+    padding: 7px;
+  }
+  .simControls {
+    gap: 4px;
+    padding: 6px 10px;
+  }
+  .simControls small {
+    width: 100%;
+  }
+  .simSheet {
+    padding: 9px;
+  }
+}
+@media (max-width: 520px) {
+  .top .simulate svg {
+    display: none;
+  }
+  .simControls button {
+    padding: 0 6px;
+  }
+  .simMonitor {
+    grid-template-columns: 1fr 1fr;
+  }
+  .simMonitor label {
+    grid-column: 1/-1;
+  }
+}
+
+.simMonitor input:invalid {
+  border-color: #c73620;
+  background: #fff4eb;
+}
+.simMonitor button {
+  -webkit-tap-highlight-color: transparent;
+}
+.simSheet svg {
+  display: block;
+}
+@media (max-width: 520px) {
+  .simSheet section {
+    min-width: 0 !important;
+  }
+}

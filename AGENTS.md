@@ -12,7 +12,7 @@
 
 - 采用 React 19、严格模式 TypeScript、SVG 和 Vite 7。沿用 npm 和 package-lock.json，依赖变化时同步锁文件。
 - 保持纯静态部署，资源路径兼容 GitHub Pages 仓库子目录。修改缓存逻辑请编辑 vite.config.js，构建产物由 Vite 生成。
-- 首版专注绘图。保留 src/model.ts 的 Simulator 接口，模拟运行留待后续需求。
+- 教学模拟使用 src/simulator.ts 的 compile 和 scan，运行状态独立于工程。新增指令需明确是否支持模拟并补充测试。
 - 触屏、鼠标和键盘共用编辑逻辑。依赖悬停、右键或拖动的操作要提供可点击或长按的入口。输入框和对话框内优先处理文字编辑。
 - 通过 src/main.tsx 的 change 更新工程，保持校验、撤销重做和自动保存一致。选区、缩放、手势等临时状态留在编辑器内。
 - 调整数据结构时同时检查本机工程、导入 JSON 和分享链接。v1.2 以 format 2 为基线，按项目决定跳过 v1.1 迁移。后续格式变化需明确兼容范围。修改连线或行列时同步维护 rows 和 links。
