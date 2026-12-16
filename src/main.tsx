@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { version } from "../package.json";
 import { AddressPad } from "./AddressPad";
 import { Simulation } from "./Simulation";
 import { Play, SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
@@ -1353,8 +1354,11 @@ function App() {
         }
       >
         <div className="top">
-          <img src="./icon.svg" width="36" />
-          <strong>LadderPad</strong>
+          <div className="brand">
+            <img src="./icon.svg" width="36" alt="" />
+            <strong>LadderPad</strong>
+            <span className="version" title="当前版本">v{version}</span>
+          </div>
           <i />
           <button className="project" onClick={() => open("我的工程")}>
             <FolderOpen />

@@ -100,6 +100,22 @@ strong {
   font-size: 21px;
   letter-spacing: -0.7px;
 }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.version {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #eaf2ff;
+  color: #355da0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
 .top i {
   margin: 0 10px;
 }
@@ -540,8 +556,16 @@ textarea {
   .project b {
     max-width: 32vw;
   }
-  .top img {
-    width: 30px;
+  .brand {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .brand img {
+    width: 28px;
+  }
+  .version {
+    padding: 1px 3px;
+    font-size: 11px;
   }
   nav {
     height: 48px;
@@ -551,6 +575,15 @@ textarea {
   }
   footer button {
     padding: 0 4px;
+  }
+}
+@media (max-width: 360px) {
+  .top {
+    padding: 0 4px;
+  }
+  .top .project {
+    padding: 0 3px;
+    gap: 2px;
   }
 }
 @media print {

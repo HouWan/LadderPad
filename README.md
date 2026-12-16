@@ -2,7 +2,7 @@
 
 LadderPad 让 PLC 学习者在平板或电脑上画梯形图，给同学看接线思路，也可以把工程副本发给对方继续编辑。界面使用简体中文，保留 Network、TON、CTU 等指令名称。
 
-[v2.1.0 更新记录](CHANGELOG.md) · [项目背景与设计](docs/PROJECT_CONTEXT.md) · [开发路线图](docs/ROADMAP.md) · [开发约定](AGENTS.md)
+[更新记录](CHANGELOG.md) · [项目背景与设计](docs/PROJECT_CONTEXT.md) · [开发路线图](docs/ROADMAP.md) · [开发约定](AGENTS.md)
 
 ## 第一次画图
 
@@ -153,6 +153,21 @@ npm run dev
 ```
 
 同一局域网的平板预览可用 `npm run dev -- --host 0.0.0.0`，在平板打开终端显示的 Network 地址。开发预览只在可信局域网使用。离线缓存需要生产构建与 HTTPS 或 localhost。
+
+## 查看与管理版本
+
+顶部 LadderPad 名称旁的标签显示当前加载的应用版本。窄屏上标签位于图标下方。离线或使用缓存时，这个版本可能早于线上版本。
+
+发布前在项目根目录选用一条命令。下表各项均以 `2.1.0` 为起点。
+
+| 目的 | 命令 | 结果 |
+| --- | --- | --- |
+| 修复或小优化 | `npm run bump -- patch` | 2.1.1 |
+| 新增功能 | `npm run bump -- minor` | 2.2.0 |
+| 主版本升级 | `npm run bump -- major` | 3.0.0 |
+| 指定版本 | `npm run bump -- 2.3.0` | 2.3.0 |
+
+命令同步更新 `package.json` 和 `package-lock.json`，不会自动提交、创建 Git 标签或推送。重新启动开发服务器或构建后，页面会读取新的版本号。日常开发和构建不会递增版本。
 
 ## GitHub Pages
 
