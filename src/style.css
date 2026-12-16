@@ -1254,15 +1254,51 @@ dialog.simDialog {
   padding: 5px;
   margin: 0;
 }
+.simView {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #f2f5f9;
+}
+.simTools,
+.simZoom {
+  display: flex;
+  align-items: center;
+}
+.simTools {
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 4px 12px;
+  padding: 6px 8px 0;
+}
+.simZoom {
+  background: white;
+  border: 1px solid #dce3ed;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.simZoom button:nth-child(2) {
+  width: 60px;
+  color: #215bd0;
+}
 .simSheet {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
-  background: #f2f5f9;
+  overflow-anchor: none;
+  touch-action: pan-x pan-y;
+  padding: 10px;
 }
-.simSheet section {
-  margin: 0 auto 14px;
+.simPaper {
+  margin: 0 auto;
+}
+.simPaper section:last-child {
+  margin-bottom: 0;
+}
+.simPaper section {
+  margin: 0 0 14px;
 }
 .simSheet header b {
   color: #215bd0;
@@ -1315,9 +1351,6 @@ dialog.simDialog {
   .simControls small {
     width: 100%;
   }
-  .simSheet {
-    padding: 9px;
-  }
 }
 @media (max-width: 520px) {
   .top .simulate svg {
@@ -1343,11 +1376,6 @@ dialog.simDialog {
 }
 .simSheet svg {
   display: block;
-}
-@media (max-width: 520px) {
-  .simSheet section {
-    min-width: 0 !important;
-  }
 }
 
 /* Simulation controls and address values */
@@ -1491,14 +1519,13 @@ dialog.simDialog {
 .padPrefixes button:only-child {
   max-width: 72px;
 }
-.simSheet .stateLegend {
+.simView .stateLegend {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   color: #455b77;
   font-size: 12px;
-  margin: 0 auto 10px;
 }
 .stateLegend span:before {
   content: "";

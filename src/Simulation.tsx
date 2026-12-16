@@ -1,3 +1,4 @@
+import { SimulationView } from "./SimulationView";
 import {
   useRef,
   type DOMAttributes,
@@ -54,7 +55,7 @@ function Running({ project, options, program }: Props & { program: Program }) {
     }, tick);
     return () => clearInterval(id);
   }, [running, program]);
-  const { entries, diagrams } = useMemo(() => {
+  const { entries, diagrams, width } = useMemo(() => {
     const cols = project.nets.reduce(
       (size, n) =>
         n.rows.reduce(
@@ -65,6 +66,7 @@ function Running({ project, options, program }: Props & { program: Program }) {
       3,
     );
     return {
+      width: 80 + cols * 116,
       entries: [...program.index.values()].filter((e) => e.refs.length),
       diagrams: project.nets.map((n) => ({
         ...n,
@@ -328,39 +330,24 @@ function Running({ project, options, program }: Props & { program: Program }) {
               );
             })}
         </div>
-        <div className="simSheet">
-          <div className="stateLegend">
-            <span>地址 ON</span>
-            <span>地址 OFF</span>
-            <span>线路导通</span>
-          </div>
-          {diagrams.map((n, i) => {
-            const width = 80 + n.rows[0].length * 116;
-            return (
-              <section
-                key={i}
-                style={{
-                  width: "100%",
-                  maxWidth: width * 1.25,
-                  minWidth: width * 0.82,
-                }}
-              >
-                <header>
-                  <b>Network {i + 1}</b>　{n.title}
-                </header>
-                <Diagram
-                  n={n}
-                  i={i}
-                  width={width}
-                  editing={false}
-                  options={{ ...options, address: true }}
-                  live={state}
-                  controls={controls}
-                />
-              </section>
-            );
-          })}
-        </div>
+        <SimulationView width={width}>
+          {diagrams.map((n, i) => (
+            <section key={i}>
+              <header>
+                <b>Network {i + 1}</b>　{n.title}
+              </header>
+              <Diagram
+                n={n}
+                i={i}
+                width={width}
+                editing={false}
+                options={{ ...options, address: true }}
+                live={state}
+                controls={controls}
+              />
+            </section>
+          ))}
+        </SimulationView>
       </div>
     </div>
   );
