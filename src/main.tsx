@@ -10,6 +10,7 @@ import {
 } from "react";
 import { version } from "../package.json";
 import { AddressPad } from "./AddressPad";
+import { RefreshApp } from "./RefreshApp";
 import { Simulation } from "./Simulation";
 import { Play, SlidersHorizontal, Expand, ZoomOut } from "lucide-react";
 import {
@@ -2389,7 +2390,8 @@ function App() {
             )}
             {modal === "使用帮助" && (
               <>
-                <h4>LadderPad · 梯形图画板</h4>
+                <h4>LadderPad · 梯形图画板 v{version}</h4>
+                <RefreshApp saved={saved} />
                 <p>
                   点击顶部工程名可新建、重命名或导入。工程保存在当前浏览器，请用
                   JSON 备份。
