@@ -85,14 +85,14 @@ import {
   groups,
   names,
   part,
-  example,
-  examples,
   network,
   validate,
   type Part,
   type Network,
   type Project,
 } from "./model";
+import { Gallery } from "./Gallery";
+import { lessons, createExample } from "./examples";
 import { SymbolTable } from "./SymbolTable";
 import {
   repeatedWrite,
@@ -124,7 +124,10 @@ function initial() {
       return saved;
     }
   } catch {}
-  return { id: "demo", lib: { demo: example(0, initialPrefs.align) } };
+  return {
+    id: "demo",
+    lib: { demo: createExample(lessons[0], initialPrefs.align) },
+  };
 }
 const boot: { id: string; lib: Library } = initial();
 const origin = { i: 0, r: 0, c: 0 };
@@ -1358,7 +1361,9 @@ function App() {
           <div className="brand">
             <img src="./icon.svg" width="36" alt="" />
             <strong>LadderPad</strong>
-            <span className="version" title="当前版本">v{version}</span>
+            <span className="version" title="当前版本">
+              v{version}
+            </span>
           </div>
           <i />
           <button className="project" onClick={() => open("我的工程")}>
@@ -1736,15 +1741,17 @@ function App() {
       />
       <dialog
         className={
-          modal === "逻辑模拟"
-            ? "simDialog"
-            : modal === "符号表"
-              ? "symbolDialog"
-              : modal === "功能块属性"
-                ? "blockDialog"
-                : modal === "编辑选区"
-                  ? "selectionDialog"
-                  : undefined
+          modal === "示例工程"
+            ? "gallery"
+            : modal === "逻辑模拟"
+              ? "simDialog"
+              : modal === "符号表"
+                ? "symbolDialog"
+                : modal === "功能块属性"
+                  ? "blockDialog"
+                  : modal === "编辑选区"
+                    ? "selectionDialog"
+                    : undefined
         }
         aria-label={modal}
         ref={dialog}
@@ -1833,7 +1840,13 @@ function App() {
                 <div className="actions">
                   <button
                     className="primary"
-                    onClick={() => switchTo(uid(), example(-1))}
+                    onClick={() =>
+                      switchTo(uid(), {
+                        format: 2,
+                        name: "未命名工程",
+                        nets: [network()],
+                      })
+                    }
                   >
                     <FilePlus2 />
                     新建工程
@@ -1917,19 +1930,9 @@ function App() {
                 </button>
               </>
             )}
-            {modal === "示例工程" &&
-              examples.map((title, i) => (
-                <button
-                  className="item"
-                  key={i}
-                  onClick={() => switchTo(uid(), example(i, prefs.align))}
-                >
-                  <BookOpen />
-                  {title}
-                  <div className="grow" />
-                  <ChevronRight />
-                </button>
-              ))}
+            {modal === "示例工程" && (
+              <Gallery align={prefs.align} choose={(p) => switchTo(uid(), p)} />
+            )}
             {modal === "分享工程" && (
               <>
                 <p>同学打开链接后，可以保存一份独立的工程继续编辑。</p>

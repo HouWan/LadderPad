@@ -12,7 +12,8 @@ const server = await createServer({
 after(() => server.close());
 const { compile, initial, scan } =
   await server.ssrLoadModule("/src/simulator.ts");
-const { example, examples, part, addBranch } =
+const { example, examples } = await server.ssrLoadModule("/tests/fixtures.ts");
+const { part, addBranch } =
   await server.ssrLoadModule("/src/model.ts");
 function run(p) {
   const program = compile(p);

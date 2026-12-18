@@ -21,7 +21,7 @@ define("ABS_DEMO", {
 3. BOOL 引脚由相邻网格接线。比如 `logic("R", "复位", 1)` 在第二行创建输入。非 BOOL 引脚按键保存到 `params`。输入可填常数或地址，输出接受可写地址。
 4. 固定类型指令省略 `types`。声明 `types` 后，首项为默认值，用户选择的类型会应用到全部非 BOOL 引脚。混合类型请逐引脚指定固定类型。带实例编号的定时器或计数器分别使用 `prefix: "T"`、`prefix: "C"`。
 5. 特殊约束使用 `check(key, value)` 返回错误文案，通过时返回空字符串。参见 DIV 的除数检查。空值可留作草稿。增加数据类型时同步维护 `DataType`、`formats` 和 `operandError`。
-6. 检查 [src/model.ts](../src/model.ts) 中的示例，必要时补充新工程。运行 `npm test` 和 `npm run build`，再用鼠标和触屏检查接线、参数错误提示、拖动、撤销、JSON 及图纸导出。
+6. 检查 [src/examples](../src/examples) 中的案例，必要时补充新工程。运行 `npm test` 和 `npm run build`，再用鼠标和触屏检查接线、参数错误提示、拖动、撤销、JSON 及图纸导出。
 
 ## 布局与数据约束
 

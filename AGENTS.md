@@ -18,6 +18,8 @@
 - 调整数据结构时同时检查本机工程、导入 JSON 和分享链接。v1.2 以 format 2 为基线，按项目决定跳过 v1.1 迁移。后续格式变化需明确兼容范围。修改连线或行列时同步维护 rows 和 links。
 - 新增功能块先读[指令扩展指南](docs/INSTRUCTIONS.md)，在 src/instructions.ts 注册，检查指令库、属性面板、画布和导出图纸。优先复用 Diagram 和 Glyph，保持图形一致。
 
+- 案例定义放在 src/examples，编号保持稳定。新增案例时同步 [实训目录](docs/EXAMPLES.md) 和 tests/examples.test.mjs，检查紧凑、靠右两种布局及对应模拟步骤。tests/fixtures.ts 仅为旧版回归用图。
+
 ## 验证与交付
 
 - 首次安装使用 `npm ci`。代码变更后执行 `npm run build`，它会依次运行类型检查和生产构建。执行 `npm test` 回归指令定义、布局和数据结构。

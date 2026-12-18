@@ -6,7 +6,13 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Pause, Play, RotateCcw, StepForward } from "lucide-react";
+import {
+  ChevronRight,
+  Pause,
+  Play,
+  RotateCcw,
+  StepForward,
+} from "lucide-react";
 import { compile, initial, scan, tick, type Program } from "./simulator";
 import { Diagram } from "./Diagram";
 import { canonical, type Entry } from "./symbols";
@@ -219,6 +225,15 @@ function Running({ project, options, program }: Props & { program: Program }) {
       )}
       <div className="simLayout">
         <div className="simMonitor">
+          {project.nets[0]?.note && (
+            <details className="simGuide">
+              <summary>
+                <ChevronRight />
+                操作提示 · Network 1
+              </summary>
+              <p>{project.nets[0].note}</p>
+            </details>
+          )}
           <h4 className="inputMode">
             输入{" "}
             <span role="group" aria-label="输入模式">

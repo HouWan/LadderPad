@@ -10,7 +10,8 @@ const server = await createServer({
   appType: "custom",
 });
 after(() => server.close());
-const { example, examples, part, validate, blockAt } =
+const { example, examples } = await server.ssrLoadModule("/tests/fixtures.ts");
+const { part, validate, blockAt } =
   await server.ssrLoadModule("/src/model.ts");
 const {
   canDrop,
